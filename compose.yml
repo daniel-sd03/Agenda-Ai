@@ -1,27 +1,30 @@
 services:
   db:
     image: postgres:15
-    container_name: authentication_postgres
+    container_name: agenda_ai_postgres
     environment:
-      POSTGRES_USER: usuario
-      POSTGRES_PASSWORD: senha123
-      POSTGRES_DB: meubanco
+      POSTGRES_USER: ${DB_USER:-agenda_ai}
+      POSTGRES_PASSWORD: ${DB_PASS:-agenda_ai_dev}
+      POSTGRES_DB: ${DB_NAME:-agenda_ai}
     ports:
       - "5432:5432"
     volumes:
-          - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
 
   api:
     build: .
-    container_name: spring_api
+    container_name: agenda_ai_api
     ports:
       - "8080:8080"
     depends_on:
       - db
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/meubanco
-      - SPRING_DATASOURCE_USERNAME=usuario
-      - SPRING_DATASOURCE_PASSWORD=senha123
+      - DB_URL=jdbc:postgresql://db:5432/${DB_NAME:-agenda_ai}
+      - DB_USER=${DB_USER:-agenda_ai}
+      - DB_PASS=${DB_PASS:-agenda_ai_dev}
+      - JWT_SECRET=${JWT_SECRET}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
 
 volumes:
   postgres_data:

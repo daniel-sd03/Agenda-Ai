@@ -12,10 +12,10 @@
 	</parent>
 
 	<groupId>sodresoftwares</groupId>
-	<artifactId>login</artifactId>
+	<artifactId>agenda-ai</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>base-api</name>
-	<description>Production-ready Spring Boot base template</description>
+	<name>agenda-ai</name>
+	<description>Agenda Ai scheduling platform REST API</description>
 
 	<properties>
 		<java.version>25</java.version>
