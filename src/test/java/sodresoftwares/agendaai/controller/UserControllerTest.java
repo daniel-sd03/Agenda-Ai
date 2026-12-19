@@ -114,7 +114,7 @@ class UserControllerTest {
         when(userService.registerProfessional(any(UserRegisterDTO.class), any(HttpServletRequest.class)))
                 .thenReturn(responseDto);
 
-        mockMvc.perform(post("/users")
+        mockMvc.perform(post("/users/professional")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.USER_AGENT, "AgendaAi-Test/1.0")
                         .content(jsonTester.write(requestDto).getJson()))
@@ -136,7 +136,7 @@ class UserControllerTest {
     void shouldReturn400WhenRegisterPayloadIsInvalid() throws Exception {
         UserRegisterDTO invalidDto = new UserRegisterDTO("", "not-an-email", "short", null);
 
-        mockMvc.perform(post("/users")
+        mockMvc.perform(post("/users/professional")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonTester.write(invalidDto).getJson()))
                 .andExpect(status().isBadRequest())
@@ -159,7 +159,7 @@ class UserControllerTest {
         when(userService.registerProfessional(any(UserRegisterDTO.class), any(HttpServletRequest.class)))
                 .thenThrow(new AppException(HttpStatus.CONFLICT, "USER_ALREADY_EXISTS", "User already exists"));
 
-        mockMvc.perform(post("/users")
+        mockMvc.perform(post("/users/professional")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonTester.write(requestDto).getJson()))
                 .andExpect(status().isConflict())

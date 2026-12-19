@@ -26,8 +26,8 @@ public class UserController {
 
     private final UserService userService;
 
-    @PostMapping
-    public ResponseEntity<UserResponseDTO> register(
+    @PostMapping("/professional")
+    public ResponseEntity<UserResponseDTO> registerProfessional(
             @RequestBody @Valid UserRegisterDTO data,
             HttpServletRequest request) {
         UserResponseDTO createdUser = userService.registerProfessional(data, request);

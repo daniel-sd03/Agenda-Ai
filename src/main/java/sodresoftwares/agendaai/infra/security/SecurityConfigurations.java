@@ -42,7 +42,7 @@ public class SecurityConfigurations {
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/logout").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/users").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/users/professional").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
@@ -51,9 +51,7 @@ public class SecurityConfigurations {
                         // 2. ROLE-SPECIFIC ENDPOINTS
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
 
-                        // 3. AUTHENTICATED USER ENDPOINTS & ANY OTHER REQUEST
-                        .requestMatchers(HttpMethod.GET, "/users/me").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/users/me").authenticated()
+                        // 3. ANY OTHER REQUEST
                         .anyRequest().authenticated()
                 )
                 .oauth2Login(oauth2 -> oauth2
