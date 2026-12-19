@@ -3,17 +3,21 @@ package sodresoftwares.agendaai.service;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import sodresoftwares.agendaai.dto.ChangePasswordDTO;
 import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.UserMapper;
+import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
+import sodresoftwares.agendaai.repository.RefreshTokenRepository;
 import sodresoftwares.agendaai.repository.UserRepository;
 
 import java.util.Locale;
@@ -26,6 +30,8 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final LgpdConsentService lgpdConsentService;
+    private final VerificationCodeService verificationCodeService;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
 
@@ -45,7 +51,7 @@ public class UserService {
 
         if (data.name() != null) {
             if (data.name().isBlank()) {
-                log.warn("Profile update rejected for userId={}: blank name", userId);
+                log.warn("Profile update rejected: blank name");
                 throw new AppException(
                         HttpStatus.BAD_REQUEST,
                         "INVALID_USER_NAME",
@@ -64,12 +70,45 @@ public class UserService {
         }
 
         User updatedUser = userRepository.save(user);
-        log.info("Updated profile for userId={}", updatedUser.getId());
+        log.info("Updated user profile");
 
         return userMapper.toResponseDTO(updatedUser);
     }
 
+    @Transactional
+    public void changePassword(String userId, ChangePasswordDTO data) {
+        validatePasswordConfirmation(data.newPassword(), data.confirmPassword());
+
+        User user = findActiveUserOrThrow(userId);
+
+        if (!passwordEncoder.matches(data.currentPassword(), user.getPassword())) {
+            log.warn("Password change rejected: invalid current password");
+            throw new AppException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_CURRENT_PASSWORD",
+                    "Current password is incorrect."
+            );
+        }
+
+        if (passwordEncoder.matches(data.newPassword(), user.getPassword())) {
+            log.warn("Password change rejected: new password matches current password");
+            throw new AppException(
+                    HttpStatus.BAD_REQUEST,
+                    "SAME_PASSWORD",
+                    "New password must be different from the current password."
+            );
+        }
+
+        user.setPassword(passwordEncoder.encode(data.newPassword()));
+        userRepository.save(user);
+
+        int revokedCount = refreshTokenRepository.revokeAllActiveByUserId(user.getId());
+        log.info("Password changed and revokedRefreshTokens={}", revokedCount);
+    }
+
     private UserResponseDTO createUser(UserRegisterDTO data, UserRole role, HttpServletRequest request) {
+        validatePasswordConfirmation(data.password(), data.confirmPassword());
+
         String normalizedLogin = normalizeLogin(data.login());
         if (userRepository.existsByLogin(normalizedLogin)) {
             log.warn("Registration failed: login already exists");
@@ -92,17 +131,30 @@ public class UserService {
                 .build();
 
         User savedUser = userRepository.save(newUser);
-        log.info("Registered userId={} with role {}", savedUser.getId(), savedUser.getRole());
+        MDC.put("userId", savedUser.getId());
+        log.info("Registered user with role {}", savedUser.getRole());
 
         lgpdConsentService.registerConsentForNewUser(savedUser, request);
+        verificationCodeService.issueCode(savedUser, VerificationCodeType.EMAIL_VERIFICATION);
 
         return userMapper.toResponseDTO(savedUser);
+    }
+
+    private void validatePasswordConfirmation(String password, String confirmPassword) {
+        if (!password.equals(confirmPassword)) {
+            log.warn("Password validation failed: passwords do not match");
+            throw new AppException(
+                    HttpStatus.BAD_REQUEST,
+                    "PASSWORD_MISMATCH",
+                    "Passwords do not match."
+            );
+        }
     }
 
     private User findActiveUserOrThrow(String userId) {
         return userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> {
-                    log.warn("Active user not found for userId={}", userId);
+                    log.warn("Active user not found");
                     return new AppException(
                             HttpStatus.NOT_FOUND,
                             "USER_NOT_FOUND",

@@ -27,11 +27,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import sodresoftwares.agendaai.dto.ChangePasswordDTO;
 import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
+import sodresoftwares.agendaai.infra.config.WebMvcConfig;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.infra.exception.GlobalExceptionHandler;
+import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
@@ -55,7 +58,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         controllers = UserController.class,
         excludeFilters = @ComponentScan.Filter(
                 type = FilterType.ASSIGNABLE_TYPE,
-                classes = SecurityFilter.class
+                classes = {
+                        SecurityFilter.class,
+                        WebMvcConfig.class,
+                        EmailVerificationInterceptor.class
+                }
         ),
         excludeAutoConfiguration = {
                 SecurityAutoConfiguration.class,
@@ -98,7 +105,7 @@ class UserControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    // ==================== POST /users ====================
+    // ==================== POST /users/professional ====================
 
     @Test
     @DisplayName("Should register professional user and return 201 Created with UserResponseDTO")
@@ -106,6 +113,7 @@ class UserControllerTest {
         UserRegisterDTO requestDto = new UserRegisterDTO(
                 "Maria Silva",
                 "maria@agendaai.com",
+                "StrongPass123",
                 "StrongPass123",
                 "11999998888"
         );
@@ -134,7 +142,7 @@ class UserControllerTest {
     @Test
     @DisplayName("Should return 400 VALIDATION_ERROR when register payload is invalid")
     void shouldReturn400WhenRegisterPayloadIsInvalid() throws Exception {
-        UserRegisterDTO invalidDto = new UserRegisterDTO("", "not-an-email", "short", null);
+        UserRegisterDTO invalidDto = new UserRegisterDTO("", "not-an-email", "short", "", null);
 
         mockMvc.perform(post("/users/professional")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -147,11 +155,34 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("Should return 400 PASSWORD_MISMATCH when register passwords do not match")
+    void shouldReturn400WhenRegisterPasswordsDoNotMatch() throws Exception {
+        UserRegisterDTO requestDto = new UserRegisterDTO(
+                "Maria Silva",
+                "maria@agendaai.com",
+                "StrongPass123",
+                "OtherPass123",
+                null
+        );
+
+        when(userService.registerProfessional(any(UserRegisterDTO.class), any(HttpServletRequest.class)))
+                .thenThrow(new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "Passwords do not match."));
+
+        mockMvc.perform(post("/users/professional")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(requestDto).getJson()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("PASSWORD_MISMATCH")));
+    }
+
+    @Test
     @DisplayName("Should return 409 USER_ALREADY_EXISTS when email is already registered")
     void shouldReturn409WhenEmailAlreadyExists() throws Exception {
         UserRegisterDTO requestDto = new UserRegisterDTO(
                 "Maria Silva",
                 "maria@agendaai.com",
+                "StrongPass123",
                 "StrongPass123",
                 null
         );
@@ -245,6 +276,88 @@ class UserControllerTest {
         mockMvc.perform(put("/users/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonTester.write(updateDto).getJson()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)))
+                .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));
+
+        verifyNoInteractions(userService);
+    }
+
+    // ==================== PUT /users/me/password ====================
+
+    @Test
+    @DisplayName("Should change password and return 204 No Content when authenticated")
+    void shouldChangePasswordSuccessfully() throws Exception {
+        authenticateAsUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO("OldPass123", "NewStrongPass456", "NewStrongPass456");
+        doNothing().when(userService).changePassword(eq(USER_ID), any(ChangePasswordDTO.class));
+
+        mockMvc.perform(put("/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
+                .andExpect(status().isNoContent());
+
+        verify(userService).changePassword(eq(USER_ID), any(ChangePasswordDTO.class));
+    }
+
+    @Test
+    @DisplayName("Should return 400 VALIDATION_ERROR when newPassword is shorter than 8 characters")
+    void shouldReturn400WhenChangePasswordPayloadIsInvalid() throws Exception {
+        authenticateAsUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO("OldPass123", "short", "short");
+
+        mockMvc.perform(put("/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    @DisplayName("Should return 400 PASSWORD_MISMATCH when change password confirmation diverges")
+    void shouldReturn400WhenChangePasswordMismatch() throws Exception {
+        authenticateAsUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO("OldPass123", "NewStrongPass456", "DifferentPass789");
+
+        doThrow(new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "Passwords do not match."))
+                .when(userService).changePassword(eq(USER_ID), any(ChangePasswordDTO.class));
+
+        mockMvc.perform(put("/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("PASSWORD_MISMATCH")));
+    }
+
+    @Test
+    @DisplayName("Should return 400 INVALID_CURRENT_PASSWORD when current password is wrong")
+    void shouldReturn400WhenCurrentPasswordIsWrong() throws Exception {
+        authenticateAsUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO("WrongPass123", "NewStrongPass456", "NewStrongPass456");
+
+        doThrow(new AppException(HttpStatus.BAD_REQUEST, "INVALID_CURRENT_PASSWORD", "Current password is incorrect."))
+                .when(userService).changePassword(eq(USER_ID), any(ChangePasswordDTO.class));
+
+        mockMvc.perform(put("/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_CURRENT_PASSWORD")));
+    }
+
+    @Test
+    @DisplayName("Should return 401 UNAUTHORIZED when changing password without authentication")
+    void shouldReturn401WhenChangePasswordUnauthenticated() throws Exception {
+        ChangePasswordDTO dto = new ChangePasswordDTO("OldPass123", "NewStrongPass456", "NewStrongPass456");
+
+        mockMvc.perform(put("/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status", is(401)))
                 .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));

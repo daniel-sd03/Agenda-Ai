@@ -30,6 +30,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import sodresoftwares.agendaai.infra.config.WebMvcConfig;
+import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
 
 import java.util.Set;
@@ -44,7 +46,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         controllers = GlobalExceptionHandlerTest.TestController.class,
         excludeFilters = @ComponentScan.Filter(
                 type = FilterType.ASSIGNABLE_TYPE,
-                classes = SecurityFilter.class
+                classes = {
+                        SecurityFilter.class,
+                        WebMvcConfig.class,
+                        EmailVerificationInterceptor.class
+                }
         ),
         excludeAutoConfiguration = {
                 SecurityAutoConfiguration.class,

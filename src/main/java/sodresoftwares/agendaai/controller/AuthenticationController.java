@@ -4,16 +4,23 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import sodresoftwares.agendaai.dto.AuthenticationDTO;
+import sodresoftwares.agendaai.dto.ForgotPasswordDTO;
 import sodresoftwares.agendaai.dto.LoginResponseDTO;
+import sodresoftwares.agendaai.dto.ResetPasswordDTO;
+import sodresoftwares.agendaai.dto.VerifyEmailDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
+import sodresoftwares.agendaai.model.user.User;
+import sodresoftwares.agendaai.service.AccountVerificationService;
 import sodresoftwares.agendaai.service.AuthenticationService;
 import sodresoftwares.agendaai.service.RefreshTokenService;
 
@@ -23,6 +30,7 @@ import sodresoftwares.agendaai.service.RefreshTokenService;
 public class AuthenticationController {
 
     private final AuthenticationService authenticationService;
+    private final AccountVerificationService accountVerificationService;
     private final RefreshTokenService refreshTokenService;
 
     @PostMapping("/login")
@@ -61,5 +69,44 @@ public class AuthenticationController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
                 .build();
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<LoginResponseDTO> verifyEmail(
+            @AuthenticationPrincipal User authenticatedUser,
+            @RequestBody @Valid VerifyEmailDTO data) {
+        User user = requireAuthenticatedUser(authenticatedUser);
+        String accessToken = accountVerificationService.verifyEmail(user.getId(), data);
+        return ResponseEntity.ok(new LoginResponseDTO(accessToken));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Void> resendVerification(@AuthenticationPrincipal User authenticatedUser) {
+        User user = requireAuthenticatedUser(authenticatedUser);
+        accountVerificationService.resendVerification(user.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@RequestBody @Valid ForgotPasswordDTO data) {
+        accountVerificationService.forgotPassword(data);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@RequestBody @Valid ResetPasswordDTO data) {
+        accountVerificationService.resetPassword(data);
+        return ResponseEntity.noContent().build();
+    }
+
+    private User requireAuthenticatedUser(User authenticatedUser) {
+        if (authenticatedUser == null || authenticatedUser.getId() == null) {
+            throw new AppException(
+                    HttpStatus.UNAUTHORIZED,
+                    "UNAUTHORIZED",
+                    "Authentication is required to access this resource."
+            );
+        }
+        return authenticatedUser;
     }
 }

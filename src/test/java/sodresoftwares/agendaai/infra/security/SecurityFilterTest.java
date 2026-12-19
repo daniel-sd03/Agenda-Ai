@@ -49,7 +49,7 @@ class SecurityFilterTest {
     @BeforeEach
     void setUp() {
         validToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.valid-signature";
-        validClaims = new TokenService.TokenClaims("user-123", "test@example.com", UserRole.ADMIN);
+        validClaims = new TokenService.TokenClaims("user-123", "test@example.com", UserRole.ADMIN, true);
     }
 
     @AfterEach
@@ -73,6 +73,7 @@ class SecurityFilterTest {
         assertThat(principal.getId()).isEqualTo("user-123");
         assertThat(principal.getLogin()).isEqualTo("test@example.com");
         assertThat(principal.getRole()).isEqualTo(UserRole.ADMIN);
+        assertThat(principal.isEmailVerified()).isTrue();
         assertThat(authentication.getAuthorities())
                 .extracting("authority")
                 .containsExactly("ROLE_ADMIN");

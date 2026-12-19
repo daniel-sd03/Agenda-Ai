@@ -2,6 +2,7 @@ package sodresoftwares.agendaai.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -45,8 +46,10 @@ public class OAuth2AuthenticationService {
                 .map(existingGoogleUser -> syncEmailIfChanged(existingGoogleUser, normalizedEmail))
                 .orElseGet(() -> linkOrProvisionUser(normalizedEmail, normalizedGoogleId, resolvedName));
 
+        MDC.put("userId", finalUser.getId());
+
         if (!finalUser.isEnabled()) {
-            log.warn("OAuth2 authentication blocked: account is disabled for userId={}", finalUser.getId());
+            log.warn("OAuth2 authentication blocked: account is disabled");
             throw new AppException(
                     HttpStatus.FORBIDDEN,
                     "ACCOUNT_DISABLED",
@@ -58,10 +61,11 @@ public class OAuth2AuthenticationService {
     }
 
     private User syncEmailIfChanged(User existingGoogleUser, String normalizedEmail) {
+        MDC.put("userId", existingGoogleUser.getId());
         if (!normalizedEmail.equals(existingGoogleUser.getLogin())) {
             existingGoogleUser.setLogin(normalizedEmail);
             User updatedUser = userRepository.saveAndFlush(existingGoogleUser);
-            log.info("Synced OAuth2 user email for userId={}", updatedUser.getId());
+            log.info("Synced OAuth2 user email");
             return updatedUser;
         }
         return existingGoogleUser;
@@ -70,12 +74,13 @@ public class OAuth2AuthenticationService {
     private User linkOrProvisionUser(String normalizedEmail, String normalizedGoogleId, String resolvedName) {
         return userRepository.findByLogin(normalizedEmail)
                 .map(existingUser -> {
+                    MDC.put("userId", existingUser.getId());
                     existingUser.setGoogleId(normalizedGoogleId);
                     if (!existingUser.isEmailVerified()) {
                         existingUser.setEmailVerified(true);
                     }
                     User linkedUser = userRepository.saveAndFlush(existingUser);
-                    log.info("Linked Google account to existing userId={}", linkedUser.getId());
+                    log.info("Linked Google account to existing user");
                     return linkedUser;
                 })
                 .orElseGet(() -> {
@@ -90,7 +95,8 @@ public class OAuth2AuthenticationService {
                             .emailVerified(true)
                             .build();
                     User savedUser = userRepository.saveAndFlush(newUser);
-                    log.info("Provisioned new OAuth2 user with userId={}", savedUser.getId());
+                    MDC.put("userId", savedUser.getId());
+                    log.info("Provisioned new OAuth2 user");
                     return savedUser;
                 });
     }

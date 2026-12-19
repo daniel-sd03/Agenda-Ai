@@ -55,7 +55,7 @@ public class LgpdConsentService {
                 .build();
 
         lgpdConsentRepository.save(consent);
-        log.info("Recorded LGPD consent version {} for userId={}", currentLgpdVersion, user.getId());
+        log.info("Recorded LGPD consent version {}", currentLgpdVersion);
     }
 
     private String extractClientIp(HttpServletRequest request) {

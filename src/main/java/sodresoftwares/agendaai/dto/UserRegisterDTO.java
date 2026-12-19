@@ -18,6 +18,10 @@ public record UserRegisterDTO(
         @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
         String password,
 
+        @NotBlank(message = "Password confirmation is required")
+        @Size(min = 8, max = 72, message = "Password confirmation must be between 8 and 72 characters")
+        String confirmPassword,
+
         @Size(max = 20, message = "Phone must be at most 20 characters")
         String phone
 ) {}

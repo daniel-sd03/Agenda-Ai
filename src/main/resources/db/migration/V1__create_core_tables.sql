@@ -50,18 +50,20 @@ CREATE TABLE lgpd_consents
 
 CREATE INDEX idx_lgpd_consents_user_id ON lgpd_consents (user_id);
 
-CREATE TABLE password_reset_tokens
+CREATE TABLE verification_codes
 (
     id         TEXT PRIMARY KEY NOT NULL,
     user_id    TEXT             NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    code_hash  VARCHAR(64)      NOT NULL UNIQUE,
+    type       VARCHAR(32)      NOT NULL,
+    code_hash  VARCHAR(64)      NOT NULL,
+    attempts   INTEGER          NOT NULL DEFAULT 0,
     expires_at TIMESTAMPTZ      NOT NULL,
     used       BOOLEAN          NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ      NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_password_reset_tokens_user_id ON password_reset_tokens (user_id);
-CREATE INDEX idx_password_reset_tokens_expires_at ON password_reset_tokens (expires_at);
+CREATE INDEX idx_verification_codes_user_type_used ON verification_codes (user_id, type, used);
+CREATE INDEX idx_verification_codes_expires_at ON verification_codes (expires_at);
 
 -- ==========================================
 -- 2. BUSINESSES (TENANTS)

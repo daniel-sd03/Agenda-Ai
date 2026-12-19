@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import sodresoftwares.agendaai.dto.ChangePasswordDTO;
 import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
@@ -46,6 +47,15 @@ public class UserController {
             @RequestBody @Valid UserUpdateDTO data) {
         User user = requireAuthenticatedUser(authenticatedUser);
         return ResponseEntity.ok(userService.updateCurrentUser(user.getId(), data));
+    }
+
+    @PutMapping("/me/password")
+    public ResponseEntity<Void> changePassword(
+            @AuthenticationPrincipal User authenticatedUser,
+            @RequestBody @Valid ChangePasswordDTO data) {
+        User user = requireAuthenticatedUser(authenticatedUser);
+        userService.changePassword(user.getId(), data);
+        return ResponseEntity.noContent().build();
     }
 
     private User requireAuthenticatedUser(User authenticatedUser) {

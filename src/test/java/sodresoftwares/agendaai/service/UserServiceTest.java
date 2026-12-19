@@ -1,6 +1,7 @@
 package sodresoftwares.agendaai.service;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,16 +9,20 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import sodresoftwares.agendaai.dto.ChangePasswordDTO;
 import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.UserMapper;
+import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
+import sodresoftwares.agendaai.repository.RefreshTokenRepository;
 import sodresoftwares.agendaai.repository.UserRepository;
 
 import java.time.Instant;
@@ -45,6 +50,12 @@ class UserServiceTest {
     private LgpdConsentService lgpdConsentService;
 
     @Mock
+    private VerificationCodeService verificationCodeService;
+
+    @Mock
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @Mock
     private PasswordEncoder passwordEncoder;
 
     private UserService userService;
@@ -55,20 +66,28 @@ class UserServiceTest {
         userService = new UserService(
                 userRepository,
                 lgpdConsentService,
+                verificationCodeService,
+                refreshTokenRepository,
                 passwordEncoder,
                 new UserMapper()
         );
         request = new MockHttpServletRequest();
     }
 
+    @AfterEach
+    void tearDown() {
+        MDC.clear();
+    }
+
     // ==================== REGISTER TESTS ====================
 
     @Test
-    @DisplayName("Should register professional user with normalized login and record LGPD consent")
-    void shouldRegisterProfessionalUserAndRecordConsent() {
+    @DisplayName("Should register professional user with normalized login, record LGPD consent and issue verification code")
+    void shouldRegisterProfessionalUserRecordConsentAndIssueVerificationCode() {
         UserRegisterDTO dto = new UserRegisterDTO(
                 "  Maria Silva  ",
                 "  Pro@AgendaAi.COM  ",
+                RAW_PASSWORD,
                 RAW_PASSWORD,
                 "  11999998888  "
         );
@@ -85,9 +104,10 @@ class UserServiceTest {
         UserResponseDTO response = userService.registerProfessional(dto, request);
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        var inOrder = inOrder(userRepository, lgpdConsentService);
+        var inOrder = inOrder(userRepository, lgpdConsentService, verificationCodeService);
         inOrder.verify(userRepository).save(userCaptor.capture());
         inOrder.verify(lgpdConsentService).registerConsentForNewUser(userCaptor.getValue(), request);
+        inOrder.verify(verificationCodeService).issueCode(userCaptor.getValue(), VerificationCodeType.EMAIL_VERIFICATION);
 
         User persisted = userCaptor.getValue();
         assertThat(persisted.getLogin()).isEqualTo(NORMALIZED_LOGIN);
@@ -108,6 +128,30 @@ class UserServiceTest {
         assertThat(response.emailVerified()).isFalse();
         assertThat(response.tutorialCompleted()).isFalse();
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
+        assertThat(MDC.get("userId")).isEqualTo(USER_ID);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 PASSWORD_MISMATCH when registration password and confirmation do not match")
+    void shouldThrowPasswordMismatchOnRegister() {
+        UserRegisterDTO dto = new UserRegisterDTO(
+                "Maria Silva",
+                NORMALIZED_LOGIN,
+                RAW_PASSWORD,
+                "DifferentPass123",
+                null
+        );
+
+        assertThatThrownBy(() -> userService.registerProfessional(dto, request))
+                .isInstanceOf(AppException.class)
+                .hasMessage("Passwords do not match.")
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("PASSWORD_MISMATCH");
+                });
+
+        verifyNoInteractions(userRepository, passwordEncoder, lgpdConsentService, verificationCodeService);
     }
 
     @Test
@@ -116,6 +160,7 @@ class UserServiceTest {
         UserRegisterDTO dto = new UserRegisterDTO(
                 "Maria Silva",
                 "  PRO@AGENDAAI.COM ",
+                RAW_PASSWORD,
                 RAW_PASSWORD,
                 null
         );
@@ -133,7 +178,7 @@ class UserServiceTest {
 
         verify(passwordEncoder, never()).encode(any());
         verify(userRepository, never()).save(any());
-        verifyNoInteractions(lgpdConsentService);
+        verifyNoInteractions(lgpdConsentService, verificationCodeService);
     }
 
     // ==================== GET CURRENT USER TESTS ====================
@@ -236,6 +281,89 @@ class UserServiceTest {
                 });
 
         verify(userRepository, never()).save(any());
+    }
+
+    // ==================== CHANGE PASSWORD TESTS ====================
+
+    @Test
+    @DisplayName("Should change password and revoke all active refresh tokens")
+    void shouldChangePasswordAndRevokeAllRefreshTokens() {
+        User activeUser = buildActiveUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO(RAW_PASSWORD, "NewStrongPass456", "NewStrongPass456");
+
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.matches("NewStrongPass456", ENCODED_PASSWORD)).thenReturn(false);
+        when(passwordEncoder.encode("NewStrongPass456")).thenReturn("$2a$10$newEncodedPassword");
+        when(refreshTokenRepository.revokeAllActiveByUserId(USER_ID)).thenReturn(2);
+
+        userService.changePassword(USER_ID, dto);
+
+        assertThat(activeUser.getPassword()).isEqualTo("$2a$10$newEncodedPassword");
+        verify(userRepository).save(activeUser);
+        verify(refreshTokenRepository).revokeAllActiveByUserId(USER_ID);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 PASSWORD_MISMATCH when changing password with mismatched confirmation")
+    void shouldThrowPasswordMismatchOnChangePassword() {
+        ChangePasswordDTO dto = new ChangePasswordDTO(RAW_PASSWORD, "NewStrongPass456", "OtherStrongPass789");
+
+        assertThatThrownBy(() -> userService.changePassword(USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .hasMessage("Passwords do not match.")
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("PASSWORD_MISMATCH");
+                });
+
+        verifyNoInteractions(userRepository, passwordEncoder, refreshTokenRepository);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 INVALID_CURRENT_PASSWORD when current password does not match")
+    void shouldThrowBadRequestWhenCurrentPasswordIsIncorrect() {
+        User activeUser = buildActiveUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO("WrongCurrentPass", "NewStrongPass456", "NewStrongPass456");
+
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches("WrongCurrentPass", ENCODED_PASSWORD)).thenReturn(false);
+
+        assertThatThrownBy(() -> userService.changePassword(USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_CURRENT_PASSWORD");
+                });
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(refreshTokenRepository);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 SAME_PASSWORD when new password equals current password")
+    void shouldThrowBadRequestWhenNewPasswordMatchesCurrentPassword() {
+        User activeUser = buildActiveUser();
+        ChangePasswordDTO dto = new ChangePasswordDTO(RAW_PASSWORD, RAW_PASSWORD, RAW_PASSWORD);
+
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+
+        assertThatThrownBy(() -> userService.changePassword(USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("SAME_PASSWORD");
+                });
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(refreshTokenRepository);
     }
 
     @Test

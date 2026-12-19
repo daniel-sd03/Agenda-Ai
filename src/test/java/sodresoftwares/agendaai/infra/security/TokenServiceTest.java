@@ -38,6 +38,7 @@ class TokenServiceTest {
                 .id("user-123")
                 .login("test@example.com")
                 .role(UserRole.PROFESSIONAL)
+                .emailVerified(true)
                 .build();
     }
 
@@ -57,6 +58,7 @@ class TokenServiceTest {
         assertThat(decoded.getSubject()).isEqualTo("test@example.com");
         assertThat(decoded.getClaim("userId").asString()).isEqualTo("user-123");
         assertThat(decoded.getClaim("role").asString()).isEqualTo("PROFESSIONAL");
+        assertThat(decoded.getClaim("emailVerified").asBoolean()).isTrue();
         assertThat(decoded.getIssuedAtAsInstant()).isNotNull();
         assertThat(decoded.getExpiresAtAsInstant())
                 .isAfter(Instant.now().plus(EXPIRATION_MINUTES - 1, ChronoUnit.MINUTES))
@@ -74,6 +76,24 @@ class TokenServiceTest {
         assertThat(result.get().userId()).isEqualTo("user-123");
         assertThat(result.get().login()).isEqualTo("test@example.com");
         assertThat(result.get().role()).isEqualTo(UserRole.PROFESSIONAL);
+        assertThat(result.get().emailVerified()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Should default emailVerified to false when claim is absent from token")
+    void shouldDefaultEmailVerifiedToFalseWhenClaimAbsent() {
+        String tokenWithoutEmailVerifiedClaim = JWT.create()
+                .withIssuer(TEST_ISSUER)
+                .withSubject("test@example.com")
+                .withClaim("userId", "user-123")
+                .withClaim("role", "PROFESSIONAL")
+                .withExpiresAt(Instant.now().plus(10, ChronoUnit.MINUTES))
+                .sign(Algorithm.HMAC256(TEST_SECRET));
+
+        Optional<TokenService.TokenClaims> result = tokenService.validateToken(tokenWithoutEmailVerifiedClaim);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().emailVerified()).isFalse();
     }
 
     @Test

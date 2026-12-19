@@ -24,6 +24,7 @@ public class TokenService {
 
     private static final String CLAIM_USER_ID = "userId";
     private static final String CLAIM_ROLE = "role";
+    private static final String CLAIM_EMAIL_VERIFIED = "emailVerified";
 
     private final String issuer;
     private final long expirationMinutes;
@@ -59,6 +60,7 @@ public class TokenService {
                     .withSubject(user.getLogin())
                     .withClaim(CLAIM_USER_ID, user.getId())
                     .withClaim(CLAIM_ROLE, user.getRole().name())
+                    .withClaim(CLAIM_EMAIL_VERIFIED, user.isEmailVerified())
                     .withIssuedAt(now)
                     .withExpiresAt(now.plus(expirationMinutes, ChronoUnit.MINUTES))
                     .sign(algorithm);
@@ -91,13 +93,14 @@ public class TokenService {
             }
 
             UserRole role = UserRole.valueOf(roleName);
-            return Optional.of(new TokenClaims(userId, login, role));
+            boolean emailVerified = Boolean.TRUE.equals(decodedJWT.getClaim(CLAIM_EMAIL_VERIFIED).asBoolean());
+            return Optional.of(new TokenClaims(userId, login, role, emailVerified));
         } catch (JWTVerificationException | IllegalArgumentException ex) {
             log.warn("JWT validation failed: {}", ex.getMessage());
             return Optional.empty();
         }
     }
 
-    public record TokenClaims(String userId, String login, UserRole role) {
+    public record TokenClaims(String userId, String login, UserRole role, boolean emailVerified) {
     }
 }
