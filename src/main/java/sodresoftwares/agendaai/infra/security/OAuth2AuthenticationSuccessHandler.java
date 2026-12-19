@@ -45,6 +45,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
         String email = oAuth2User.getAttribute("email");
         String googleId = oAuth2User.getAttribute("sub");
+        String name = oAuth2User.getAttribute("name");
 
         if (email == null || email.isBlank() || googleId == null || googleId.isBlank()) {
             log.warn("OAuth2 authentication failed: missing required email or sub attribute");
@@ -56,7 +57,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             return;
         }
 
-        String rawRefreshToken = oAuth2AuthenticationService.authenticateWithGoogle(email, googleId);
+        String rawRefreshToken = oAuth2AuthenticationService.authenticateWithGoogle(email, googleId, name);
         ResponseCookie refreshCookie = refreshTokenService.buildRefreshTokenCookie(rawRefreshToken);
         response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
 

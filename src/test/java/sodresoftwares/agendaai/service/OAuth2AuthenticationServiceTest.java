@@ -14,6 +14,7 @@ import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
 import sodresoftwares.agendaai.repository.UserRepository;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +30,7 @@ class OAuth2AuthenticationServiceTest {
     private static final String EMAIL = "user@example.com";
     private static final String RAW_EMAIL = "  User@Example.COM  ";
     private static final String GOOGLE_ID = "1234567890";
+    private static final String FULL_NAME = "  Jane Doe  ";
     private static final String RAW_REFRESH_TOKEN = "opaque-refresh-token";
 
     @Mock
@@ -49,15 +51,17 @@ class OAuth2AuthenticationServiceTest {
         User existingUser = User.builder()
                 .id("user-1")
                 .login("old-email@example.com")
+                .name("Jane Doe")
                 .googleId(GOOGLE_ID)
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
+                .emailVerified(true)
                 .build();
 
         when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.of(existingUser));
         when(userRepository.saveAndFlush(existingUser)).thenReturn(existingUser);
         when(refreshTokenService.createRefreshToken(existingUser)).thenReturn(RAW_REFRESH_TOKEN);
 
-        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID);
+        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, FULL_NAME);
 
         assertThat(result).isEqualTo(RAW_REFRESH_TOKEN);
         assertThat(existingUser.getLogin()).isEqualTo(EMAIL);
@@ -72,14 +76,16 @@ class OAuth2AuthenticationServiceTest {
         User existingUser = User.builder()
                 .id("user-1")
                 .login(EMAIL)
+                .name("Jane Doe")
                 .googleId(GOOGLE_ID)
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
+                .emailVerified(true)
                 .build();
 
         when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.of(existingUser));
         when(refreshTokenService.createRefreshToken(existingUser)).thenReturn(RAW_REFRESH_TOKEN);
 
-        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID);
+        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, FULL_NAME);
 
         assertThat(result).isEqualTo(RAW_REFRESH_TOKEN);
         verify(userRepository, never()).findByLogin(any());
@@ -88,13 +94,15 @@ class OAuth2AuthenticationServiceTest {
     }
 
     @Test
-    @DisplayName("Scenario 2: Should link Google ID to existing standard user found by normalized email")
+    @DisplayName("Scenario 2: Should link Google ID and mark email verified for existing standard user")
     void authenticateWithGoogle_LinkExistingUserByEmail() {
         User standardUser = User.builder()
                 .id("user-2")
                 .login(EMAIL)
+                .name("Jane Doe")
                 .googleId(null)
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
+                .emailVerified(false)
                 .build();
 
         when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.empty());
@@ -102,16 +110,17 @@ class OAuth2AuthenticationServiceTest {
         when(userRepository.saveAndFlush(standardUser)).thenReturn(standardUser);
         when(refreshTokenService.createRefreshToken(standardUser)).thenReturn(RAW_REFRESH_TOKEN);
 
-        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, " " + GOOGLE_ID + " ");
+        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, " " + GOOGLE_ID + " ", FULL_NAME);
 
         assertThat(result).isEqualTo(RAW_REFRESH_TOKEN);
         assertThat(standardUser.getGoogleId()).isEqualTo(GOOGLE_ID);
+        assertThat(standardUser.isEmailVerified()).isTrue();
         verify(userRepository).saveAndFlush(standardUser);
         verify(refreshTokenService).createRefreshToken(standardUser);
     }
 
     @Test
-    @DisplayName("Scenario 3: Should provision new user with normalized email and saveAndFlush before creating refresh token")
+    @DisplayName("Scenario 3: Should provision new PROFESSIONAL user with Google name, emailVerified=true and saveAndFlush before creating refresh token")
     void authenticateWithGoogle_ProvisionNewUser() {
         when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.empty());
         when(userRepository.findByLogin(EMAIL)).thenReturn(Optional.empty());
@@ -125,13 +134,17 @@ class OAuth2AuthenticationServiceTest {
         });
         when(refreshTokenService.createRefreshToken(any(User.class))).thenReturn(RAW_REFRESH_TOKEN);
 
-        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID);
+        String result = oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, FULL_NAME);
 
         assertThat(result).isEqualTo(RAW_REFRESH_TOKEN);
         User newUser = userCaptor.getValue();
         assertThat(newUser.getLogin()).isEqualTo(EMAIL);
+        assertThat(newUser.getName()).isEqualTo("Jane Doe");
         assertThat(newUser.getGoogleId()).isEqualTo(GOOGLE_ID);
-        assertThat(newUser.getRole()).isEqualTo(UserRole.USER);
+        assertThat(newUser.getRole()).isEqualTo(UserRole.PROFESSIONAL);
+        assertThat(newUser.isActive()).isTrue();
+        assertThat(newUser.isEmailVerified()).isTrue();
+        assertThat(newUser.isTutorialCompleted()).isFalse();
         assertThat(newUser.getPassword()).isEqualTo("$2a$10$encodedRandomPassword");
 
         var inOrder = inOrder(userRepository, refreshTokenService);
@@ -140,9 +153,32 @@ class OAuth2AuthenticationServiceTest {
     }
 
     @Test
+    @DisplayName("Scenario 3: Should fallback to email local part when Google profile name is missing or blank")
+    void authenticateWithGoogle_ProvisionNewUser_FallbackNameFromEmail() {
+        when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.empty());
+        when(userRepository.findByLogin(EMAIL)).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$encodedRandomPassword");
+
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        when(userRepository.saveAndFlush(userCaptor.capture())).thenAnswer(invocation -> {
+            User user = invocation.getArgument(0);
+            user.setId("generated-user-id");
+            return user;
+        });
+        when(refreshTokenService.createRefreshToken(any(User.class))).thenReturn(RAW_REFRESH_TOKEN);
+
+        oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, "   ");
+
+        User newUser = userCaptor.getValue();
+        assertThat(newUser.getName()).isEqualTo("user");
+        assertThat(newUser.isEmailVerified()).isTrue();
+        assertThat(newUser.getRole()).isEqualTo(UserRole.PROFESSIONAL);
+    }
+
+    @Test
     @DisplayName("Should throw 400 INVALID_OAUTH2_PROFILE when email or googleId is null or blank")
     void authenticateWithGoogle_InvalidProfile() {
-        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(null, GOOGLE_ID))
+        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(null, GOOGLE_ID, FULL_NAME))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> {
                     AppException appEx = (AppException) ex;
@@ -150,7 +186,7 @@ class OAuth2AuthenticationServiceTest {
                     assertThat(appEx.getErrorCode()).isEqualTo("INVALID_OAUTH2_PROFILE");
                 });
 
-        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(EMAIL, "   "))
+        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(EMAIL, "   ", FULL_NAME))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> {
                     AppException appEx = (AppException) ex;
@@ -159,5 +195,60 @@ class OAuth2AuthenticationServiceTest {
                 });
 
         verifyNoInteractions(userRepository, refreshTokenService, passwordEncoder);
+    }
+
+    @Test
+    @DisplayName("Should throw 403 ACCOUNT_DISABLED when existing OAuth2 user is inactive")
+    void authenticateWithGoogle_InactiveAccountBlocked() {
+        User inactiveUser = User.builder()
+                .id("user-inactive")
+                .login(EMAIL)
+                .name("Jane Doe")
+                .googleId(GOOGLE_ID)
+                .role(UserRole.PROFESSIONAL)
+                .isActive(false)
+                .emailVerified(true)
+                .build();
+
+        when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.of(inactiveUser));
+
+        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, FULL_NAME))
+                .isInstanceOf(AppException.class)
+                .hasMessage("Account is disabled.")
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(appEx.getErrorCode()).isEqualTo("ACCOUNT_DISABLED");
+                });
+
+        verifyNoInteractions(refreshTokenService);
+    }
+
+    @Test
+    @DisplayName("Should throw 403 ACCOUNT_DISABLED when existing OAuth2 user is soft-deleted")
+    void authenticateWithGoogle_SoftDeletedAccountBlocked() {
+        User deletedUser = User.builder()
+                .id("user-deleted")
+                .login(EMAIL)
+                .name("Jane Doe")
+                .googleId(GOOGLE_ID)
+                .role(UserRole.PROFESSIONAL)
+                .isActive(true)
+                .deletedAt(Instant.parse("2026-12-01T10:00:00Z"))
+                .emailVerified(true)
+                .build();
+
+        when(userRepository.findByGoogleId(GOOGLE_ID)).thenReturn(Optional.of(deletedUser));
+
+        assertThatThrownBy(() -> oAuth2AuthenticationService.authenticateWithGoogle(RAW_EMAIL, GOOGLE_ID, FULL_NAME))
+                .isInstanceOf(AppException.class)
+                .hasMessage("Account is disabled.")
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(appEx.getErrorCode()).isEqualTo("ACCOUNT_DISABLED");
+                });
+
+        verifyNoInteractions(refreshTokenService);
     }
 }

@@ -12,19 +12,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import sodresoftwares.agendaai.dto.AuthenticationDTO;
-import sodresoftwares.agendaai.dto.RegisterDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.infra.security.TokenService;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
-import sodresoftwares.agendaai.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,18 +36,11 @@ class AuthenticationServiceTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
-    private PasswordEncoder passwordEncoder;
-
     @InjectMocks
     private AuthenticationService authService;
 
     private User testUser;
     private AuthenticationDTO authDTO;
-    private RegisterDTO registerDTO;
 
     private static final String TEST_LOGIN = "user@test.com";
     private static final String RAW_PASSWORD = "password123";
@@ -62,12 +51,12 @@ class AuthenticationServiceTest {
         testUser = User.builder()
                 .id("user-123")
                 .login(TEST_LOGIN)
+                .name("Test Professional")
                 .password(ENCODED_PASSWORD)
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
                 .build();
 
         authDTO = new AuthenticationDTO(TEST_LOGIN, RAW_PASSWORD);
-        registerDTO = new RegisterDTO(TEST_LOGIN, RAW_PASSWORD);
     }
 
     // ==================== LOGIN TESTS ====================
@@ -130,63 +119,6 @@ class AuthenticationServiceTest {
         verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
         verify(tokenService, never()).generateToken(any());
         verify(refreshTokenService, never()).createRefreshToken(any());
-    }
-
-    // ==================== REGISTER TESTS ====================
-
-    @Test
-    @DisplayName("Should register new user with fixed USER role")
-    void testRegister_Successful() {
-        when(userRepository.existsByLogin(TEST_LOGIN)).thenReturn(false);
-        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
-        when(userRepository.save(any(User.class))).thenReturn(testUser);
-
-        authService.register(registerDTO);
-
-        verify(userRepository).existsByLogin(TEST_LOGIN);
-        verify(passwordEncoder).encode(RAW_PASSWORD);
-        verify(userRepository).save(argThat(user ->
-                user.getLogin().equals(TEST_LOGIN) &&
-                        user.getPassword().equals(ENCODED_PASSWORD) &&
-                        user.getRole().equals(UserRole.USER)
-        ));
-    }
-
-    @Test
-    @DisplayName("Should normalize login before checking existence and persisting new user")
-    void testRegister_NormalizesLogin() {
-        RegisterDTO mixedCaseRegisterDTO = new RegisterDTO("  User@Test.COM  ", RAW_PASSWORD);
-        when(userRepository.existsByLogin(TEST_LOGIN)).thenReturn(false);
-        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
-        when(userRepository.save(any(User.class))).thenReturn(testUser);
-
-        authService.register(mixedCaseRegisterDTO);
-
-        verify(userRepository).existsByLogin(TEST_LOGIN);
-        verify(userRepository).save(argThat(user ->
-                user.getLogin().equals(TEST_LOGIN) &&
-                        user.getPassword().equals(ENCODED_PASSWORD) &&
-                        user.getRole().equals(UserRole.USER)
-        ));
-    }
-
-    @Test
-    @DisplayName("Should throw 409 USER_ALREADY_EXISTS when trying to register an existing login")
-    void testRegister_UserAlreadyExists() {
-        when(userRepository.existsByLogin(TEST_LOGIN)).thenReturn(true);
-
-        assertThatThrownBy(() -> authService.register(registerDTO))
-                .isInstanceOf(AppException.class)
-                .hasMessage("User already exists")
-                .satisfies(ex -> {
-                    AppException appEx = (AppException) ex;
-                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(appEx.getErrorCode()).isEqualTo("USER_ALREADY_EXISTS");
-                });
-
-        verify(userRepository).existsByLogin(TEST_LOGIN);
-        verify(passwordEncoder, never()).encode(anyString());
-        verify(userRepository, never()).save(any(User.class));
     }
 
     // ==================== REFRESH & LOGOUT TESTS ====================

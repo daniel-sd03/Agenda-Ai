@@ -16,7 +16,12 @@ import java.util.Collection;
 import java.util.List;
 
 @Entity
-@Table(name = "users")
+@Table(
+		name = "users",
+		indexes = {
+				@Index(name = "idx_users_is_active", columnList = "is_active")
+		}
+)
 @Getter
 @Setter
 @NoArgsConstructor
@@ -36,12 +41,33 @@ public class User implements UserDetails {
 	@Column(nullable = false)
 	private String password;
 
+	@Column(nullable = false, length = 150)
+	private String name;
+
+	@Column(length = 20)
+	private String phone;
+
 	@Enumerated(EnumType.STRING)
-	@Column(nullable = false)
+	@Column(nullable = false, length = 32)
 	private UserRole role;
 
-	@Column(name = "google_id", unique = true, nullable = true)
+	@Column(name = "google_id", unique = true)
 	private String googleId;
+
+	@Builder.Default
+	@Column(name = "is_active", nullable = false)
+	private boolean isActive = true;
+
+	@Builder.Default
+	@Column(name = "tutorial_completed", nullable = false)
+	private boolean tutorialCompleted = false;
+
+	@Builder.Default
+	@Column(name = "email_verified", nullable = false)
+	private boolean emailVerified = false;
+
+	@Column(name = "deleted_at")
+	private Instant deletedAt;
 
 	@CreatedDate
 	@Column(name = "created_at", nullable = false, updatable = false)
@@ -67,5 +93,10 @@ public class User implements UserDetails {
 	@Override
 	public String getUsername() {
 		return login;
+	}
+
+	@Override
+	public boolean isEnabled() {
+		return isActive && deletedAt == null;
 	}
 }

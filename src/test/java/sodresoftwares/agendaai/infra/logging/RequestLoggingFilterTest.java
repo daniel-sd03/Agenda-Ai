@@ -65,7 +65,7 @@ class RequestLoggingFilterTest {
         User user = User.builder()
                 .id("user-123")
                 .login("test@example.com")
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
                 .build();
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities())

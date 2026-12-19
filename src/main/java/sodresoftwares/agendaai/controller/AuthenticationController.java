@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -14,7 +13,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import sodresoftwares.agendaai.dto.AuthenticationDTO;
 import sodresoftwares.agendaai.dto.LoginResponseDTO;
-import sodresoftwares.agendaai.dto.RegisterDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.service.AuthenticationService;
 import sodresoftwares.agendaai.service.RefreshTokenService;
@@ -35,12 +33,6 @@ public class AuthenticationController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(new LoginResponseDTO(tokens.accessToken()));
-    }
-
-    @PostMapping("/register")
-    public ResponseEntity<Void> register(@RequestBody @Valid RegisterDTO data) {
-        authenticationService.register(data);
-        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @PostMapping("/refresh")

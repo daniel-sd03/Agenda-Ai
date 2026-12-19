@@ -15,10 +15,15 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Stri
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT rt FROM RefreshToken rt JOIN FETCH rt.user WHERE rt.tokenHash = :tokenHash")
+    @Query("SELECT rt FROM RefreshToken rt " +
+            "JOIN FETCH rt.user " +
+            "WHERE rt.tokenHash = :tokenHash")
     Optional<RefreshToken> findByTokenHashWithUserForUpdate(@Param("tokenHash") String tokenHash);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE RefreshToken rt SET rt.revoked = true WHERE rt.user.id = :userId AND rt.revoked = false")
+    @Query("UPDATE RefreshToken rt " +
+            "SET rt.revoked = true " +
+            "WHERE rt.user.id = :userId " +
+            "AND rt.revoked = false")
     int revokeAllActiveByUserId(@Param("userId") String userId);
 }

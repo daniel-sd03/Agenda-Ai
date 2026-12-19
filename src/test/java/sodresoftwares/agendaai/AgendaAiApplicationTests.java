@@ -42,6 +42,6 @@ class AgendaAiApplicationTests {
         );
         assertThat(reachable)
                 .extracting(GrantedAuthority::getAuthority)
-                .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_USER");
+                .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_PROFESSIONAL");
     }
 }

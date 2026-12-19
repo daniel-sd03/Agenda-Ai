@@ -49,7 +49,7 @@ class RefreshTokenServiceTest {
         testUser = User.builder()
                 .id("user-123")
                 .login("user@test.com")
-                .role(UserRole.USER)
+                .role(UserRole.PROFESSIONAL)
                 .build();
     }
 

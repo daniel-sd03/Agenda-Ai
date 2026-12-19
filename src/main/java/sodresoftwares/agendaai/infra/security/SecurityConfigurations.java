@@ -40,9 +40,9 @@ public class SecurityConfigurations {
                 .authorizeHttpRequests(authorize -> authorize
                         // 1. PUBLIC ENDPOINTS
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/auth/register").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/users").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
@@ -51,7 +51,9 @@ public class SecurityConfigurations {
                         // 2. ROLE-SPECIFIC ENDPOINTS
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
 
-                        // 3. ANY OTHER REQUEST
+                        // 3. AUTHENTICATED USER ENDPOINTS & ANY OTHER REQUEST
+                        .requestMatchers(HttpMethod.GET, "/users/me").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/users/me").authenticated()
                         .anyRequest().authenticated()
                 )
                 .oauth2Login(oauth2 -> oauth2
@@ -83,7 +85,7 @@ public class SecurityConfigurations {
     @Bean
     public RoleHierarchy roleHierarchy() {
         return RoleHierarchyImpl.withDefaultRolePrefix()
-                .role("ADMIN").implies("USER")
+                .role("ADMIN").implies("PROFESSIONAL")
                 .build();
     }
 

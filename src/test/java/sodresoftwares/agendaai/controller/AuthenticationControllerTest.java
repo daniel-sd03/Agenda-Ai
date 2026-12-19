@@ -23,7 +23,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import sodresoftwares.agendaai.dto.AuthenticationDTO;
-import sodresoftwares.agendaai.dto.RegisterDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.infra.exception.GlobalExceptionHandler;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
@@ -72,12 +71,10 @@ class AuthenticationControllerTest {
     private RefreshTokenService refreshTokenService;
 
     private AuthenticationDTO authenticationDTO;
-    private RegisterDTO registerDTO;
 
     @BeforeEach
     void setUp() {
         authenticationDTO = new AuthenticationDTO("user@test.com", "password123");
-        registerDTO = new RegisterDTO("user@test.com", "password123");
     }
 
     // ==================== LOGIN TESTS ====================
@@ -153,96 +150,6 @@ class AuthenticationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")))
                 .andExpect(jsonPath("$.message", containsString("password")));
-
-        verifyNoInteractions(authService);
-    }
-
-    // ==================== REGISTER TESTS ====================
-
-    @Test
-    @DisplayName("Should register new user successfully (HTTP 201)")
-    void testRegister_Success() throws Exception {
-        doNothing().when(authService).register(any(RegisterDTO.class));
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(registerDTO).getJson()))
-                .andExpect(status().isCreated());
-
-        verify(authService).register(any(RegisterDTO.class));
-    }
-
-    @Test
-    @DisplayName("Should return 400 when register fields are blank")
-    void testRegister_ValidationErrors() throws Exception {
-        RegisterDTO invalidDTO = new RegisterDTO("", "");
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(invalidDTO).getJson()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")));
-
-        verifyNoInteractions(authService);
-    }
-
-    @Test
-    @DisplayName("Should return 400 when register login is not a valid email")
-    void testRegister_InvalidEmail() throws Exception {
-        RegisterDTO invalidEmailDTO = new RegisterDTO("invalid-email", "password123");
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(invalidEmailDTO).getJson()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")))
-                .andExpect(jsonPath("$.message", containsString("login")));
-
-        verifyNoInteractions(authService);
-    }
-
-    @Test
-    @DisplayName("Should return 400 when register password is shorter than 8 characters")
-    void testRegister_PasswordTooShort() throws Exception {
-        RegisterDTO shortPasswordDTO = new RegisterDTO("user@test.com", "short77");
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(shortPasswordDTO).getJson()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")))
-                .andExpect(jsonPath("$.message", containsString("password")));
-
-        verifyNoInteractions(authService);
-    }
-
-    @Test
-    @DisplayName("Should return 400 when register password exceeds 72 characters")
-    void testRegister_PasswordTooLong() throws Exception {
-        RegisterDTO longPasswordDTO = new RegisterDTO("user@test.com", "a".repeat(73));
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(longPasswordDTO).getJson()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")))
-                .andExpect(jsonPath("$.message", containsString("password")));
-
-        verifyNoInteractions(authService);
-    }
-
-    @Test
-    @DisplayName("Should return 400 when register login exceeds 255 characters")
-    void testRegister_LoginTooLong() throws Exception {
-        String longEmail = "a".repeat(247) + "@test.com";
-        RegisterDTO longEmailDTO = new RegisterDTO(longEmail, "password123");
-
-        mockMvc.perform(post("/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonTester.write(longEmailDTO).getJson()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")))
-                .andExpect(jsonPath("$.message", containsString("login")));
 
         verifyNoInteractions(authService);
     }

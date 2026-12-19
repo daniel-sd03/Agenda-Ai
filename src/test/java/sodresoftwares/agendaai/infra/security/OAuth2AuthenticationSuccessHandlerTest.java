@@ -27,6 +27,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
     private static final String EMAIL = "user@example.com";
     private static final String GOOGLE_ID = "1234567890";
+    private static final String FULL_NAME = "Jane Doe";
     private static final String RAW_REFRESH_TOKEN = "opaque-refresh-token";
     private static final String REDIRECT_URL = "http://localhost:5173/oauth/callback";
 
@@ -71,16 +72,18 @@ class OAuth2AuthenticationSuccessHandlerTest {
     }
 
     @Test
-    @DisplayName("Should delegate OAuth2 provisioning to service, set HttpOnly refresh cookie and redirect")
+    @DisplayName("Should delegate OAuth2 provisioning with email, sub and name to service, set HttpOnly refresh cookie and redirect")
     void onAuthenticationSuccess_Success() throws Exception {
         when(oAuth2User.getAttribute("email")).thenReturn(EMAIL);
         when(oAuth2User.getAttribute("sub")).thenReturn(GOOGLE_ID);
-        when(oAuth2AuthenticationService.authenticateWithGoogle(EMAIL, GOOGLE_ID)).thenReturn(RAW_REFRESH_TOKEN);
+        when(oAuth2User.getAttribute("name")).thenReturn(FULL_NAME);
+        when(oAuth2AuthenticationService.authenticateWithGoogle(EMAIL, GOOGLE_ID, FULL_NAME))
+                .thenReturn(RAW_REFRESH_TOKEN);
         when(refreshTokenService.buildRefreshTokenCookie(RAW_REFRESH_TOKEN)).thenReturn(refreshCookie);
 
         successHandler.onAuthenticationSuccess(request, response, authentication);
 
-        verify(oAuth2AuthenticationService).authenticateWithGoogle(EMAIL, GOOGLE_ID);
+        verify(oAuth2AuthenticationService).authenticateWithGoogle(EMAIL, GOOGLE_ID, FULL_NAME);
         verify(refreshTokenService).buildRefreshTokenCookie(RAW_REFRESH_TOKEN);
 
         ArgumentCaptor<String> cookieHeaderCaptor = ArgumentCaptor.forClass(String.class);

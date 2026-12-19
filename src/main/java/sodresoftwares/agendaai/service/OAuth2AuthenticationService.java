@@ -20,12 +20,14 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class OAuth2AuthenticationService {
 
+    private static final int MAX_NAME_LENGTH = 150;
+
     private final UserRepository userRepository;
     private final RefreshTokenService refreshTokenService;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
-    public String authenticateWithGoogle(String email, String googleId) {
+    public String authenticateWithGoogle(String email, String googleId, String name) {
         if (email == null || email.isBlank() || googleId == null || googleId.isBlank()) {
             log.warn("OAuth2 provisioning failed: missing required email or googleId");
             throw new AppException(
@@ -37,10 +39,20 @@ public class OAuth2AuthenticationService {
 
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         String normalizedGoogleId = googleId.trim();
+        String resolvedName = resolveDisplayName(name, normalizedEmail);
 
         User finalUser = userRepository.findByGoogleId(normalizedGoogleId)
                 .map(existingGoogleUser -> syncEmailIfChanged(existingGoogleUser, normalizedEmail))
-                .orElseGet(() -> linkOrProvisionUser(normalizedEmail, normalizedGoogleId));
+                .orElseGet(() -> linkOrProvisionUser(normalizedEmail, normalizedGoogleId, resolvedName));
+
+        if (!finalUser.isEnabled()) {
+            log.warn("OAuth2 authentication blocked: account is disabled for userId={}", finalUser.getId());
+            throw new AppException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCOUNT_DISABLED",
+                    "Account is disabled."
+            );
+        }
 
         return refreshTokenService.createRefreshToken(finalUser);
     }
@@ -55,10 +67,13 @@ public class OAuth2AuthenticationService {
         return existingGoogleUser;
     }
 
-    private User linkOrProvisionUser(String normalizedEmail, String normalizedGoogleId) {
+    private User linkOrProvisionUser(String normalizedEmail, String normalizedGoogleId, String resolvedName) {
         return userRepository.findByLogin(normalizedEmail)
                 .map(existingUser -> {
                     existingUser.setGoogleId(normalizedGoogleId);
+                    if (!existingUser.isEmailVerified()) {
+                        existingUser.setEmailVerified(true);
+                    }
                     User linkedUser = userRepository.saveAndFlush(existingUser);
                     log.info("Linked Google account to existing userId={}", linkedUser.getId());
                     return linkedUser;
@@ -66,13 +81,28 @@ public class OAuth2AuthenticationService {
                 .orElseGet(() -> {
                     User newUser = User.builder()
                             .login(normalizedEmail)
+                            .name(resolvedName)
                             .googleId(normalizedGoogleId)
                             .password(passwordEncoder.encode(UUID.randomUUID().toString()))
-                            .role(UserRole.USER)
+                            .role(UserRole.PROFESSIONAL)
+                            .isActive(true)
+                            .tutorialCompleted(false)
+                            .emailVerified(true)
                             .build();
                     User savedUser = userRepository.saveAndFlush(newUser);
                     log.info("Provisioned new OAuth2 user with userId={}", savedUser.getId());
                     return savedUser;
                 });
+    }
+
+    private String resolveDisplayName(String rawName, String normalizedEmail) {
+        String candidate;
+        if (rawName != null && !rawName.isBlank()) {
+            candidate = rawName.trim();
+        } else {
+            int atIndex = normalizedEmail.indexOf('@');
+            candidate = atIndex > 0 ? normalizedEmail.substring(0, atIndex) : normalizedEmail;
+        }
+        return candidate.length() > MAX_NAME_LENGTH ? candidate.substring(0, MAX_NAME_LENGTH) : candidate;
     }
 }
