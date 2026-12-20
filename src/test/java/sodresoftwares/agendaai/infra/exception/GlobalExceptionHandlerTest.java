@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import sodresoftwares.agendaai.infra.config.WebMvcConfig;
 import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
+import sodresoftwares.agendaai.infra.security.LgpdConsentInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
 
 import java.util.Set;
@@ -49,7 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 classes = {
                         SecurityFilter.class,
                         WebMvcConfig.class,
-                        EmailVerificationInterceptor.class
+                        EmailVerificationInterceptor.class,
+                        LgpdConsentInterceptor.class
                 }
         ),
         excludeAutoConfiguration = {

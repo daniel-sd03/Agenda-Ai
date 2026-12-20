@@ -14,6 +14,8 @@ import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
 import sodresoftwares.agendaai.repository.LgpdConsentRepository;
 
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -114,8 +116,9 @@ class LgpdConsentServiceTest {
 
         when(lgpdConsentRepository.existsByUserIdAndTermVersion(USER_ID, CURRENT_VERSION)).thenReturn(false);
 
-        lgpdConsentService.acceptCurrentTerms(testUser, request);
+        String version = lgpdConsentService.acceptCurrentTerms(testUser, request);
 
+        assertThat(version).isEqualTo(CURRENT_VERSION);
         verify(lgpdConsentRepository).existsByUserIdAndTermVersion(USER_ID, CURRENT_VERSION);
         verify(lgpdConsentRepository).save(any(LgpdConsent.class));
     }
@@ -128,8 +131,9 @@ class LgpdConsentServiceTest {
 
         when(lgpdConsentRepository.existsByUserIdAndTermVersion(USER_ID, CURRENT_VERSION)).thenReturn(true);
 
-        lgpdConsentService.acceptCurrentTerms(testUser, request);
+        String version = lgpdConsentService.acceptCurrentTerms(testUser, request);
 
+        assertThat(version).isEqualTo(CURRENT_VERSION);
         verify(lgpdConsentRepository).existsByUserIdAndTermVersion(USER_ID, CURRENT_VERSION);
         verify(lgpdConsentRepository, never()).save(any());
     }
@@ -142,5 +146,20 @@ class LgpdConsentServiceTest {
 
         assertThat(lgpdConsentService.hasAcceptedCurrentTerms(USER_ID)).isTrue();
         assertThat(lgpdConsentService.hasAcceptedCurrentTerms("other-user")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Should return latest accepted LGPD version or empty when none exists")
+    void shouldReturnLatestAcceptedVersion() {
+        LgpdConsent latest = LgpdConsent.builder().id("c-2").user(testUser).termVersion("1.0").build();
+        when(lgpdConsentRepository.findTopByUserIdOrderByCreatedAtDesc(USER_ID)).thenReturn(Optional.of(latest));
+        when(lgpdConsentRepository.findTopByUserIdOrderByCreatedAtDesc("new-user")).thenReturn(Optional.empty());
+
+        assertThat(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).contains("1.0");
+        assertThat(lgpdConsentService.getLatestAcceptedVersion("new-user")).isEmpty();
+        assertThat(lgpdConsentService.getCurrentLgpdVersion()).isEqualTo(CURRENT_VERSION);
+        assertThat(lgpdConsentService.isCurrentVersion("1.0")).isTrue();
+        assertThat(lgpdConsentService.isCurrentVersion("0.9")).isFalse();
+        assertThat(lgpdConsentService.isCurrentVersion(null)).isFalse();
     }
 }

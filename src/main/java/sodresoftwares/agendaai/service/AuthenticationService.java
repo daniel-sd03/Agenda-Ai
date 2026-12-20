@@ -24,6 +24,7 @@ public class AuthenticationService {
     private final AuthenticationManager authenticationManager;
     private final TokenService tokenService;
     private final RefreshTokenService refreshTokenService;
+    private final LgpdConsentService lgpdConsentService;
 
     @Transactional
     public AuthTokens login(AuthenticationDTO data) {
@@ -36,7 +37,8 @@ public class AuthenticationService {
         MDC.put("userId", loggedUser.getId());
         log.info("User authenticated successfully");
 
-        String accessToken = tokenService.generateToken(loggedUser);
+        String lgpdVersion = lgpdConsentService.getLatestAcceptedVersion(loggedUser.getId()).orElse(null);
+        String accessToken = tokenService.generateToken(loggedUser, lgpdVersion);
         String refreshToken = refreshTokenService.createRefreshToken(loggedUser);
 
         return new AuthTokens(accessToken, refreshToken);
@@ -45,7 +47,8 @@ public class AuthenticationService {
     @Transactional(noRollbackFor = AppException.class)
     public AuthTokens refresh(String rawRefreshToken) {
         RefreshTokenService.RotatedRefreshToken rotated = refreshTokenService.rotateRefreshToken(rawRefreshToken);
-        String accessToken = tokenService.generateToken(rotated.user());
+        String lgpdVersion = lgpdConsentService.getLatestAcceptedVersion(rotated.user().getId()).orElse(null);
+        String accessToken = tokenService.generateToken(rotated.user(), lgpdVersion);
         return new AuthTokens(accessToken, rotated.rawRefreshToken());
     }
 

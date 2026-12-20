@@ -48,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         EmailVerificationWebMvcTest.DummyProtectedController.class,
         GlobalExceptionHandler.class,
         EmailVerificationInterceptor.class,
+        LgpdConsentInterceptor.class,
         WebMvcConfig.class
 })
 @DisplayName("EmailVerificationInterceptor WebMvc Tests")
@@ -111,6 +112,7 @@ class EmailVerificationWebMvcTest {
                 .login("pro@agendaai.com")
                 .role(role)
                 .emailVerified(emailVerified)
+                .acceptedLgpdVersion("1.0")
                 .build();
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities())

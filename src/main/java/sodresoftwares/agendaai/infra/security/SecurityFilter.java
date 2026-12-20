@@ -33,6 +33,7 @@ public class SecurityFilter extends OncePerRequestFilter {
                         .login(claims.login())
                         .role(claims.role())
                         .emailVerified(claims.emailVerified())
+                        .acceptedLgpdVersion(claims.lgpdVersion())
                         .build();
 
                 var authentication = new UsernamePasswordAuthenticationToken(

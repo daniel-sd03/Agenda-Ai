@@ -18,6 +18,7 @@ import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
+import sodresoftwares.agendaai.infra.security.TokenService;
 import sodresoftwares.agendaai.mapper.UserMapper;
 import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.model.user.User;
@@ -56,6 +57,9 @@ class UserServiceTest {
     private RefreshTokenRepository refreshTokenRepository;
 
     @Mock
+    private TokenService tokenService;
+
+    @Mock
     private PasswordEncoder passwordEncoder;
 
     private UserService userService;
@@ -68,6 +72,7 @@ class UserServiceTest {
                 lgpdConsentService,
                 verificationCodeService,
                 refreshTokenRepository,
+                tokenService,
                 passwordEncoder,
                 new UserMapper()
         );
@@ -100,6 +105,7 @@ class UserServiceTest {
             user.setCreatedAt(CREATED_AT);
             return user;
         });
+        when(lgpdConsentService.registerConsentForNewUser(any(User.class), eq(request))).thenReturn("1.0");
 
         UserResponseDTO response = userService.registerProfessional(dto, request);
 
@@ -108,6 +114,7 @@ class UserServiceTest {
         inOrder.verify(userRepository).save(userCaptor.capture());
         inOrder.verify(lgpdConsentService).registerConsentForNewUser(userCaptor.getValue(), request);
         inOrder.verify(verificationCodeService).issueCode(userCaptor.getValue(), VerificationCodeType.EMAIL_VERIFICATION);
+        verify(lgpdConsentService, never()).getLatestAcceptedVersion(any());
 
         User persisted = userCaptor.getValue();
         assertThat(persisted.getLogin()).isEqualTo(NORMALIZED_LOGIN);
@@ -127,6 +134,8 @@ class UserServiceTest {
         assertThat(response.role()).isEqualTo(UserRole.PROFESSIONAL);
         assertThat(response.emailVerified()).isFalse();
         assertThat(response.tutorialCompleted()).isFalse();
+        assertThat(response.lgpdAccepted()).isTrue();
+        assertThat(response.acceptedLgpdVersion()).isEqualTo("1.0");
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
         assertThat(MDC.get("userId")).isEqualTo(USER_ID);
     }
@@ -184,11 +193,13 @@ class UserServiceTest {
     // ==================== GET CURRENT USER TESTS ====================
 
     @Test
-    @DisplayName("Should return current authenticated user profile")
+    @DisplayName("Should return current authenticated user profile with LGPD acceptance status")
     void shouldGetCurrentUserSuccessfully() {
         User activeUser = buildActiveUser();
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
                 .thenReturn(Optional.of(activeUser));
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.of("1.0"));
+        when(lgpdConsentService.isCurrentVersion("1.0")).thenReturn(true);
 
         UserResponseDTO response = userService.getCurrentUser(USER_ID);
 
@@ -199,7 +210,24 @@ class UserServiceTest {
         assertThat(response.role()).isEqualTo(UserRole.PROFESSIONAL);
         assertThat(response.emailVerified()).isFalse();
         assertThat(response.tutorialCompleted()).isFalse();
+        assertThat(response.lgpdAccepted()).isTrue();
+        assertThat(response.acceptedLgpdVersion()).isEqualTo("1.0");
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
+    }
+
+    @Test
+    @DisplayName("Should report lgpdAccepted=false when user accepted outdated LGPD version")
+    void shouldReportOutdatedLgpdVersionInCurrentUser() {
+        User activeUser = buildActiveUser();
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.of(activeUser));
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.of("1.0"));
+        when(lgpdConsentService.isCurrentVersion("1.0")).thenReturn(false);
+
+        UserResponseDTO response = userService.getCurrentUser(USER_ID);
+
+        assertThat(response.lgpdAccepted()).isFalse();
+        assertThat(response.acceptedLgpdVersion()).isEqualTo("1.0");
     }
 
     @Test
@@ -226,6 +254,8 @@ class UserServiceTest {
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
                 .thenReturn(Optional.of(activeUser));
         when(userRepository.save(activeUser)).thenReturn(activeUser);
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.of("1.0"));
+        when(lgpdConsentService.isCurrentVersion("1.0")).thenReturn(true);
 
         UserUpdateDTO updateDTO = new UserUpdateDTO("  Maria Oliveira  ", null, true);
 
@@ -242,6 +272,8 @@ class UserServiceTest {
         assertThat(response.name()).isEqualTo("Maria Oliveira");
         assertThat(response.phone()).isEqualTo("11999998888");
         assertThat(response.tutorialCompleted()).isTrue();
+        assertThat(response.lgpdAccepted()).isTrue();
+        assertThat(response.acceptedLgpdVersion()).isEqualTo("1.0");
         verify(userRepository).save(activeUser);
     }
 
@@ -252,6 +284,8 @@ class UserServiceTest {
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
                 .thenReturn(Optional.of(activeUser));
         when(userRepository.save(activeUser)).thenReturn(activeUser);
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.empty());
+        when(lgpdConsentService.isCurrentVersion(null)).thenReturn(false);
 
         UserUpdateDTO updateDTO = new UserUpdateDTO(null, "  11988887777  ", null);
 
@@ -260,6 +294,8 @@ class UserServiceTest {
         assertThat(response.name()).isEqualTo("Maria Silva");
         assertThat(response.phone()).isEqualTo("11988887777");
         assertThat(response.tutorialCompleted()).isFalse();
+        assertThat(response.lgpdAccepted()).isFalse();
+        assertThat(response.acceptedLgpdVersion()).isNull();
         verify(userRepository).save(activeUser);
     }
 
@@ -364,6 +400,41 @@ class UserServiceTest {
 
         verify(userRepository, never()).save(any());
         verifyNoInteractions(refreshTokenRepository);
+    }
+
+    // ==================== ACCEPT LGPD CONSENT TESTS ====================
+
+    @Test
+    @DisplayName("Should accept current LGPD terms idempotently and return refreshed JWT")
+    void shouldAcceptLgpdConsentAndReturnNewToken() {
+        User activeUser = buildActiveUser();
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.of(activeUser));
+        when(lgpdConsentService.acceptCurrentTerms(activeUser, request)).thenReturn("2.0");
+        when(tokenService.generateToken(activeUser, "2.0")).thenReturn("lgpd-updated-jwt");
+
+        String token = userService.acceptLgpdConsent(USER_ID, request);
+
+        assertThat(token).isEqualTo("lgpd-updated-jwt");
+        verify(lgpdConsentService).acceptCurrentTerms(activeUser, request);
+        verify(tokenService).generateToken(activeUser, "2.0");
+    }
+
+    @Test
+    @DisplayName("Should throw 404 USER_NOT_FOUND when accepting LGPD consent for missing user")
+    void shouldThrowNotFoundWhenAcceptingLgpdForMissingUser() {
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.acceptLgpdConsent(USER_ID, request))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(appEx.getErrorCode()).isEqualTo("USER_NOT_FOUND");
+                });
+
+        verifyNoInteractions(lgpdConsentService, tokenService);
     }
 
     @Test

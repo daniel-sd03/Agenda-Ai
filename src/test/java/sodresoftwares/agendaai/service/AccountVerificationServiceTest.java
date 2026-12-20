@@ -43,6 +43,9 @@ class AccountVerificationServiceTest {
     private VerificationCodeService verificationCodeService;
 
     @Mock
+    private LgpdConsentService lgpdConsentService;
+
+    @Mock
     private TokenService tokenService;
 
     @Mock
@@ -80,7 +83,8 @@ class AccountVerificationServiceTest {
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
                 .thenReturn(Optional.of(unverifiedUser));
         when(userRepository.save(unverifiedUser)).thenReturn(unverifiedUser);
-        when(tokenService.generateToken(unverifiedUser)).thenReturn("verified-jwt-token");
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.of("1.0"));
+        when(tokenService.generateToken(unverifiedUser, "1.0")).thenReturn("verified-jwt-token");
 
         String token = accountVerificationService.verifyEmail(USER_ID, new VerifyEmailDTO("123456"));
 
@@ -88,7 +92,7 @@ class AccountVerificationServiceTest {
         assertThat(unverifiedUser.isEmailVerified()).isTrue();
         verify(verificationCodeService).verifyAndConsume(unverifiedUser, VerificationCodeType.EMAIL_VERIFICATION, "123456");
         verify(userRepository).save(unverifiedUser);
-        verify(tokenService).generateToken(unverifiedUser);
+        verify(tokenService).generateToken(unverifiedUser, "1.0");
     }
 
     @Test
@@ -97,7 +101,8 @@ class AccountVerificationServiceTest {
         unverifiedUser.setEmailVerified(true);
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID))
                 .thenReturn(Optional.of(unverifiedUser));
-        when(tokenService.generateToken(unverifiedUser)).thenReturn("already-verified-jwt");
+        when(lgpdConsentService.getLatestAcceptedVersion(USER_ID)).thenReturn(Optional.of("1.0"));
+        when(tokenService.generateToken(unverifiedUser, "1.0")).thenReturn("already-verified-jwt");
 
         String token = accountVerificationService.verifyEmail(USER_ID, new VerifyEmailDTO("123456"));
 

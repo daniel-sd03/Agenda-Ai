@@ -1,6 +1,7 @@
 package sodresoftwares.agendaai.infra.security;
 
 import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTCreator;
 import com.auth0.jwt.JWTVerifier;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTCreationException;
@@ -25,6 +26,7 @@ public class TokenService {
     private static final String CLAIM_USER_ID = "userId";
     private static final String CLAIM_ROLE = "role";
     private static final String CLAIM_EMAIL_VERIFIED = "emailVerified";
+    private static final String CLAIM_LGPD_VERSION = "lgpdVersion";
 
     private final String issuer;
     private final long expirationMinutes;
@@ -43,7 +45,7 @@ public class TokenService {
                 .build();
     }
 
-    public String generateToken(User user) {
+    public String generateToken(User user, String lgpdVersion) {
         if (user == null || user.getId() == null || user.getLogin() == null || user.getRole() == null) {
             log.error("Failed to generate JWT: user or required claims are missing");
             throw new AppException(
@@ -55,15 +57,20 @@ public class TokenService {
 
         try {
             Instant now = Instant.now();
-            return JWT.create()
+            JWTCreator.Builder builder = JWT.create()
                     .withIssuer(issuer)
                     .withSubject(user.getLogin())
                     .withClaim(CLAIM_USER_ID, user.getId())
                     .withClaim(CLAIM_ROLE, user.getRole().name())
                     .withClaim(CLAIM_EMAIL_VERIFIED, user.isEmailVerified())
                     .withIssuedAt(now)
-                    .withExpiresAt(now.plus(expirationMinutes, ChronoUnit.MINUTES))
-                    .sign(algorithm);
+                    .withExpiresAt(now.plus(expirationMinutes, ChronoUnit.MINUTES));
+
+            if (lgpdVersion != null && !lgpdVersion.isBlank()) {
+                builder.withClaim(CLAIM_LGPD_VERSION, lgpdVersion.trim());
+            }
+
+            return builder.sign(algorithm);
         } catch (JWTCreationException ex) {
             log.error("Failed to generate JWT", ex);
             throw new AppException(
@@ -94,13 +101,21 @@ public class TokenService {
 
             UserRole role = UserRole.valueOf(roleName);
             boolean emailVerified = Boolean.TRUE.equals(decodedJWT.getClaim(CLAIM_EMAIL_VERIFIED).asBoolean());
-            return Optional.of(new TokenClaims(userId, login, role, emailVerified));
+            String rawLgpdVersion = decodedJWT.getClaim(CLAIM_LGPD_VERSION).asString();
+            String lgpdVersion = (rawLgpdVersion == null || rawLgpdVersion.isBlank()) ? null : rawLgpdVersion.trim();
+
+            return Optional.of(new TokenClaims(userId, login, role, emailVerified, lgpdVersion));
         } catch (JWTVerificationException | IllegalArgumentException ex) {
             log.warn("JWT validation failed: {}", ex.getMessage());
             return Optional.empty();
         }
     }
 
-    public record TokenClaims(String userId, String login, UserRole role, boolean emailVerified) {
-    }
+    public record TokenClaims(
+            String userId,
+            String login,
+            UserRole role,
+            boolean emailVerified,
+            String lgpdVersion
+    ) {}
 }

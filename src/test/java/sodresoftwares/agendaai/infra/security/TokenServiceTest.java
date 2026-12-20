@@ -43,9 +43,9 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("Should generate token successfully with issuer, claims and expiration")
+    @DisplayName("Should generate token successfully with issuer, claims, lgpdVersion and expiration")
     void shouldGenerateTokenSuccessfully() {
-        String token = tokenService.generateToken(testUser);
+        String token = tokenService.generateToken(testUser, "1.0");
 
         assertThat(token).isNotNull().isNotEmpty().contains(".");
 
@@ -59,6 +59,7 @@ class TokenServiceTest {
         assertThat(decoded.getClaim("userId").asString()).isEqualTo("user-123");
         assertThat(decoded.getClaim("role").asString()).isEqualTo("PROFESSIONAL");
         assertThat(decoded.getClaim("emailVerified").asBoolean()).isTrue();
+        assertThat(decoded.getClaim("lgpdVersion").asString()).isEqualTo("1.0");
         assertThat(decoded.getIssuedAtAsInstant()).isNotNull();
         assertThat(decoded.getExpiresAtAsInstant())
                 .isAfter(Instant.now().plus(EXPIRATION_MINUTES - 1, ChronoUnit.MINUTES))
@@ -66,9 +67,9 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("Should validate correct token and extract stateless claims")
+    @DisplayName("Should validate correct token and extract stateless claims including lgpdVersion")
     void shouldValidateCorrectTokenSuccessfully() {
-        String token = tokenService.generateToken(testUser);
+        String token = tokenService.generateToken(testUser, "1.0");
 
         Optional<TokenService.TokenClaims> result = tokenService.validateToken(token);
 
@@ -77,10 +78,22 @@ class TokenServiceTest {
         assertThat(result.get().login()).isEqualTo("test@example.com");
         assertThat(result.get().role()).isEqualTo(UserRole.PROFESSIONAL);
         assertThat(result.get().emailVerified()).isTrue();
+        assertThat(result.get().lgpdVersion()).isEqualTo("1.0");
     }
 
     @Test
-    @DisplayName("Should default emailVerified to false when claim is absent from token")
+    @DisplayName("Should generate and validate token with null lgpdVersion safely")
+    void shouldHandleNullLgpdVersionSafely() {
+        String token = tokenService.generateToken(testUser, null);
+
+        Optional<TokenService.TokenClaims> result = tokenService.validateToken(token);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().lgpdVersion()).isNull();
+    }
+
+    @Test
+    @DisplayName("Should default emailVerified to false and lgpdVersion to null when claims are absent from token")
     void shouldDefaultEmailVerifiedToFalseWhenClaimAbsent() {
         String tokenWithoutEmailVerifiedClaim = JWT.create()
                 .withIssuer(TEST_ISSUER)
@@ -94,6 +107,7 @@ class TokenServiceTest {
 
         assertThat(result).isPresent();
         assertThat(result.get().emailVerified()).isFalse();
+        assertThat(result.get().lgpdVersion()).isNull();
     }
 
     @Test
@@ -101,7 +115,7 @@ class TokenServiceTest {
     void shouldThrowWhenUserClaimsMissing() {
         User invalidUser = User.builder().login("test@example.com").build();
 
-        assertThatThrownBy(() -> tokenService.generateToken(invalidUser))
+        assertThatThrownBy(() -> tokenService.generateToken(invalidUser, "1.0"))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> {
                     AppException appEx = (AppException) ex;
@@ -119,7 +133,7 @@ class TokenServiceTest {
     @Test
     @DisplayName("Should return empty for tampered token")
     void shouldReturnEmptyForTamperedToken() {
-        String token = tokenService.generateToken(testUser);
+        String token = tokenService.generateToken(testUser, "1.0");
         String tamperedToken = token.substring(0, token.length() - 10) + "0123456789";
 
         assertThat(tokenService.validateToken(tamperedToken)).isEmpty();

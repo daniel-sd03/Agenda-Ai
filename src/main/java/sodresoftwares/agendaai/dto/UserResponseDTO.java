@@ -12,5 +12,7 @@ public record UserResponseDTO(
         UserRole role,
         boolean emailVerified,
         boolean tutorialCompleted,
+        boolean lgpdAccepted,
+        String acceptedLgpdVersion,
         Instant createdAt
 ) {}

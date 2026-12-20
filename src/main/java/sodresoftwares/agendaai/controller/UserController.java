@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import sodresoftwares.agendaai.dto.ChangePasswordDTO;
+import sodresoftwares.agendaai.dto.LoginResponseDTO;
 import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
@@ -56,6 +57,15 @@ public class UserController {
         User user = requireAuthenticatedUser(authenticatedUser);
         userService.changePassword(user.getId(), data);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/lgpd-consent")
+    public ResponseEntity<LoginResponseDTO> acceptLgpdConsent(
+            @AuthenticationPrincipal User authenticatedUser,
+            HttpServletRequest request) {
+        User user = requireAuthenticatedUser(authenticatedUser);
+        String accessToken = userService.acceptLgpdConsent(user.getId(), request);
+        return ResponseEntity.ok(new LoginResponseDTO(accessToken));
     }
 
     private User requireAuthenticatedUser(User authenticatedUser) {

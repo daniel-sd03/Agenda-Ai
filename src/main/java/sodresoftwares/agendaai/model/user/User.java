@@ -69,6 +69,9 @@ public class User implements UserDetails {
 	@Column(name = "deleted_at")
 	private Instant deletedAt;
 
+	@Transient
+	private String acceptedLgpdVersion;
+
 	@CreatedDate
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;

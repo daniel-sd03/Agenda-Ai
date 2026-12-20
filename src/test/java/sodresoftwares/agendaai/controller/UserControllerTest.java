@@ -35,6 +35,7 @@ import sodresoftwares.agendaai.infra.config.WebMvcConfig;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.infra.exception.GlobalExceptionHandler;
 import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
+import sodresoftwares.agendaai.infra.security.LgpdConsentInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
@@ -61,7 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 classes = {
                         SecurityFilter.class,
                         WebMvcConfig.class,
-                        EmailVerificationInterceptor.class
+                        EmailVerificationInterceptor.class,
+                        LgpdConsentInterceptor.class
                 }
         ),
         excludeAutoConfiguration = {
@@ -134,6 +136,8 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.role", is("PROFESSIONAL")))
                 .andExpect(jsonPath("$.emailVerified", is(false)))
                 .andExpect(jsonPath("$.tutorialCompleted", is(false)))
+                .andExpect(jsonPath("$.lgpdAccepted", is(true)))
+                .andExpect(jsonPath("$.acceptedLgpdVersion", is("1.0")))
                 .andExpect(jsonPath("$.password").doesNotExist());
 
         verify(userService).registerProfessional(any(UserRegisterDTO.class), any(HttpServletRequest.class));
@@ -213,7 +217,9 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.id", is(USER_ID)))
                 .andExpect(jsonPath("$.login", is("maria@agendaai.com")))
                 .andExpect(jsonPath("$.name", is("Maria Silva")))
-                .andExpect(jsonPath("$.role", is("PROFESSIONAL")));
+                .andExpect(jsonPath("$.role", is("PROFESSIONAL")))
+                .andExpect(jsonPath("$.lgpdAccepted", is(true)))
+                .andExpect(jsonPath("$.acceptedLgpdVersion", is("1.0")));
 
         verify(userService).getCurrentUser(USER_ID);
     }
@@ -365,6 +371,33 @@ class UserControllerTest {
         verifyNoInteractions(userService);
     }
 
+    // ==================== POST /users/me/lgpd-consent ====================
+
+    @Test
+    @DisplayName("Should accept LGPD consent and return 200 OK with refreshed JWT token")
+    void shouldAcceptLgpdConsentSuccessfully() throws Exception {
+        authenticateAsUser();
+        when(userService.acceptLgpdConsent(eq(USER_ID), any(HttpServletRequest.class)))
+                .thenReturn("refreshed-lgpd-jwt");
+
+        mockMvc.perform(post("/users/me/lgpd-consent"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", is("refreshed-lgpd-jwt")));
+
+        verify(userService).acceptLgpdConsent(eq(USER_ID), any(HttpServletRequest.class));
+    }
+
+    @Test
+    @DisplayName("Should return 401 UNAUTHORIZED when accepting LGPD consent without authentication")
+    void shouldReturn401WhenAcceptLgpdConsentUnauthenticated() throws Exception {
+        mockMvc.perform(post("/users/me/lgpd-consent"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)))
+                .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));
+
+        verifyNoInteractions(userService);
+    }
+
     private void authenticateAsUser() {
         User principal = User.builder()
                 .id(USER_ID)
@@ -385,6 +418,8 @@ class UserControllerTest {
                 UserRole.PROFESSIONAL,
                 false,
                 tutorialCompleted,
+                true,
+                "1.0",
                 CREATED_AT
         );
     }

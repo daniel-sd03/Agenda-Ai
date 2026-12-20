@@ -37,6 +37,7 @@ import sodresoftwares.agendaai.infra.config.WebMvcConfig;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.infra.exception.GlobalExceptionHandler;
 import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
+import sodresoftwares.agendaai.infra.security.LgpdConsentInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
@@ -63,7 +64,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 classes = {
                         SecurityFilter.class,
                         WebMvcConfig.class,
-                        EmailVerificationInterceptor.class
+                        EmailVerificationInterceptor.class,
+                        LgpdConsentInterceptor.class
                 }
         ),
         excludeAutoConfiguration = {

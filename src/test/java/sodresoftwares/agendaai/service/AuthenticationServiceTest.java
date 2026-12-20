@@ -18,6 +18,8 @@ import sodresoftwares.agendaai.infra.security.TokenService;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
 
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,6 +37,9 @@ class AuthenticationServiceTest {
 
     @Mock
     private RefreshTokenService refreshTokenService;
+
+    @Mock
+    private LgpdConsentService lgpdConsentService;
 
     @InjectMocks
     private AuthenticationService authService;
@@ -70,7 +75,8 @@ class AuthenticationServiceTest {
 
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(authenticatedToken);
-        when(tokenService.generateToken(testUser)).thenReturn("valid-jwt-token");
+        when(lgpdConsentService.getLatestAcceptedVersion("user-123")).thenReturn(Optional.of("1.0"));
+        when(tokenService.generateToken(testUser, "1.0")).thenReturn("valid-jwt-token");
         when(refreshTokenService.createRefreshToken(testUser)).thenReturn("opaque-refresh-token");
 
         AuthenticationService.AuthTokens result = authService.login(authDTO);
@@ -80,7 +86,7 @@ class AuthenticationServiceTest {
         assertThat(result.refreshToken()).isEqualTo("opaque-refresh-token");
 
         verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
-        verify(tokenService).generateToken(testUser);
+        verify(tokenService).generateToken(testUser, "1.0");
         verify(refreshTokenService).createRefreshToken(testUser);
     }
 
@@ -94,7 +100,8 @@ class AuthenticationServiceTest {
 
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(authenticatedToken);
-        when(tokenService.generateToken(testUser)).thenReturn("valid-jwt-token");
+        when(lgpdConsentService.getLatestAcceptedVersion("user-123")).thenReturn(Optional.empty());
+        when(tokenService.generateToken(testUser, null)).thenReturn("valid-jwt-token");
         when(refreshTokenService.createRefreshToken(testUser)).thenReturn("opaque-refresh-token");
 
         authService.login(mixedCaseDTO);
@@ -117,7 +124,7 @@ class AuthenticationServiceTest {
                 .hasMessage("Invalid credentials");
 
         verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
-        verify(tokenService, never()).generateToken(any());
+        verify(tokenService, never()).generateToken(any(), any());
         verify(refreshTokenService, never()).createRefreshToken(any());
     }
 
@@ -128,7 +135,8 @@ class AuthenticationServiceTest {
     void testRefresh_Successful() {
         when(refreshTokenService.rotateRefreshToken("old-refresh-token"))
                 .thenReturn(new RefreshTokenService.RotatedRefreshToken(testUser, "new-refresh-token"));
-        when(tokenService.generateToken(testUser)).thenReturn("new-access-token");
+        when(lgpdConsentService.getLatestAcceptedVersion("user-123")).thenReturn(Optional.of("1.0"));
+        when(tokenService.generateToken(testUser, "1.0")).thenReturn("new-access-token");
 
         AuthenticationService.AuthTokens result = authService.refresh("old-refresh-token");
 
@@ -136,7 +144,7 @@ class AuthenticationServiceTest {
         assertThat(result.refreshToken()).isEqualTo("new-refresh-token");
 
         verify(refreshTokenService).rotateRefreshToken("old-refresh-token");
-        verify(tokenService).generateToken(testUser);
+        verify(tokenService).generateToken(testUser, "1.0");
     }
 
     @Test
@@ -153,7 +161,7 @@ class AuthenticationServiceTest {
                     assertThat(appEx.getErrorCode()).isEqualTo("INVALID_REFRESH_TOKEN");
                 });
 
-        verify(tokenService, never()).generateToken(any());
+        verify(tokenService, never()).generateToken(any(), any());
     }
 
     @Test

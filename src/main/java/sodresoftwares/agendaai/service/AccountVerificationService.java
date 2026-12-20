@@ -27,6 +27,7 @@ public class AccountVerificationService {
 
     private final UserRepository userRepository;
     private final VerificationCodeService verificationCodeService;
+    private final LgpdConsentService lgpdConsentService;
     private final TokenService tokenService;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
@@ -37,7 +38,8 @@ public class AccountVerificationService {
 
         if (user.isEmailVerified()) {
             log.info("Email verification requested for already verified account");
-            return tokenService.generateToken(user);
+            String lgpdVersion = lgpdConsentService.getLatestAcceptedVersion(user.getId()).orElse(null);
+            return tokenService.generateToken(user, lgpdVersion);
         }
 
         verificationCodeService.verifyAndConsume(user, VerificationCodeType.EMAIL_VERIFICATION, data.code());
@@ -46,7 +48,8 @@ public class AccountVerificationService {
         User savedUser = userRepository.save(user);
         log.info("Email verified successfully");
 
-        return tokenService.generateToken(savedUser);
+        String lgpdVersion = lgpdConsentService.getLatestAcceptedVersion(savedUser.getId()).orElse(null);
+        return tokenService.generateToken(savedUser, lgpdVersion);
     }
 
     @Transactional

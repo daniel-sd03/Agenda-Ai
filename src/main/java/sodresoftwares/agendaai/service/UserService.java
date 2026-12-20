@@ -13,6 +13,7 @@ import sodresoftwares.agendaai.dto.UserRegisterDTO;
 import sodresoftwares.agendaai.dto.UserResponseDTO;
 import sodresoftwares.agendaai.dto.UserUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
+import sodresoftwares.agendaai.infra.security.TokenService;
 import sodresoftwares.agendaai.mapper.UserMapper;
 import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.model.user.User;
@@ -32,6 +33,7 @@ public class UserService {
     private final LgpdConsentService lgpdConsentService;
     private final VerificationCodeService verificationCodeService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final TokenService tokenService;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
 
@@ -42,7 +44,7 @@ public class UserService {
 
     public UserResponseDTO getCurrentUser(String userId) {
         User user = findActiveUserOrThrow(userId);
-        return userMapper.toResponseDTO(user);
+        return toUserResponseDTO(user);
     }
 
     @Transactional
@@ -72,7 +74,7 @@ public class UserService {
         User updatedUser = userRepository.save(user);
         log.info("Updated user profile");
 
-        return userMapper.toResponseDTO(updatedUser);
+        return toUserResponseDTO(updatedUser);
     }
 
     @Transactional
@@ -106,6 +108,13 @@ public class UserService {
         log.info("Password changed and revokedRefreshTokens={}", revokedCount);
     }
 
+    @Transactional
+    public String acceptLgpdConsent(String userId, HttpServletRequest request) {
+        User user = findActiveUserOrThrow(userId);
+        String acceptedVersion = lgpdConsentService.acceptCurrentTerms(user, request);
+        return tokenService.generateToken(user, acceptedVersion);
+    }
+
     private UserResponseDTO createUser(UserRegisterDTO data, UserRole role, HttpServletRequest request) {
         validatePasswordConfirmation(data.password(), data.confirmPassword());
 
@@ -134,10 +143,16 @@ public class UserService {
         MDC.put("userId", savedUser.getId());
         log.info("Registered user with role {}", savedUser.getRole());
 
-        lgpdConsentService.registerConsentForNewUser(savedUser, request);
+        String acceptedVersion = lgpdConsentService.registerConsentForNewUser(savedUser, request);
         verificationCodeService.issueCode(savedUser, VerificationCodeType.EMAIL_VERIFICATION);
 
-        return userMapper.toResponseDTO(savedUser);
+        return userMapper.toResponseDTO(savedUser, true, acceptedVersion);
+    }
+
+    private UserResponseDTO toUserResponseDTO(User user) {
+        String acceptedVersion = lgpdConsentService.getLatestAcceptedVersion(user.getId()).orElse(null);
+        boolean lgpdAccepted = lgpdConsentService.isCurrentVersion(acceptedVersion);
+        return userMapper.toResponseDTO(user, lgpdAccepted, acceptedVersion);
     }
 
     private void validatePasswordConfirmation(String password, String confirmPassword) {

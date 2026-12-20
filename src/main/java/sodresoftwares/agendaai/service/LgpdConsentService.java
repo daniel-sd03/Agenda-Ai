@@ -10,6 +10,8 @@ import sodresoftwares.agendaai.model.user.LgpdConsent;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.repository.LgpdConsentRepository;
 
+import java.util.Optional;
+
 @Service
 @Slf4j
 @Transactional(readOnly = true)
@@ -24,26 +26,40 @@ public class LgpdConsentService {
 
     public LgpdConsentService(
             LgpdConsentRepository lgpdConsentRepository,
-            @Value("${app.lgpd.current-version}") String currentLgpdVersion) {
+            @Value("${app.lgpd.current-version:1.0}") String currentLgpdVersion) {
         this.lgpdConsentRepository = lgpdConsentRepository;
         this.currentLgpdVersion = currentLgpdVersion.trim();
     }
 
     @Transactional
-    public void registerConsentForNewUser(User user, HttpServletRequest request) {
+    public String registerConsentForNewUser(User user, HttpServletRequest request) {
         persistConsent(user, request);
+        return currentLgpdVersion;
     }
 
     @Transactional
-    public void acceptCurrentTerms(User user, HttpServletRequest request) {
-        if (lgpdConsentRepository.existsByUserIdAndTermVersion(user.getId(), currentLgpdVersion)) {
-            return;
+    public String acceptCurrentTerms(User user, HttpServletRequest request) {
+        if (!lgpdConsentRepository.existsByUserIdAndTermVersion(user.getId(), currentLgpdVersion)) {
+            persistConsent(user, request);
         }
-        persistConsent(user, request);
+        return currentLgpdVersion;
     }
 
     public boolean hasAcceptedCurrentTerms(String userId) {
         return lgpdConsentRepository.existsByUserIdAndTermVersion(userId, currentLgpdVersion);
+    }
+
+    public Optional<String> getLatestAcceptedVersion(String userId) {
+        return lgpdConsentRepository.findTopByUserIdOrderByCreatedAtDesc(userId)
+                .map(LgpdConsent::getTermVersion);
+    }
+
+    public String getCurrentLgpdVersion() {
+        return currentLgpdVersion;
+    }
+
+    public boolean isCurrentVersion(String acceptedVersion) {
+        return acceptedVersion != null && currentLgpdVersion.equals(acceptedVersion.trim());
     }
 
     private void persistConsent(User user, HttpServletRequest request) {
