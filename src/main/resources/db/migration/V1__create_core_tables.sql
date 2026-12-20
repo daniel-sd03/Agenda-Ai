@@ -74,7 +74,7 @@ CREATE TABLE businesses
     user_id                  TEXT             NOT NULL UNIQUE REFERENCES users (id) ON DELETE RESTRICT,
     name                     VARCHAR(150)     NOT NULL,
     slug                     VARCHAR(100)     NOT NULL UNIQUE,
-    cpf_cnpj                 VARCHAR(14),
+    cpf_cnpj                 VARCHAR(14)      NOT NULL,
     postal_code              CHAR(8),
     city                     VARCHAR(100)     NOT NULL,
     state                    CHAR(2)          NOT NULL,

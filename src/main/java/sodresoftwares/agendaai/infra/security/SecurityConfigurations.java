@@ -51,6 +51,11 @@ public class SecurityConfigurations {
                         .requestMatchers("/error").permitAll()
 
                         // 2. ROLE-SPECIFIC ENDPOINTS
+                        .requestMatchers(HttpMethod.POST, "/businesses/me").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/businesses/me").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/businesses/me").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/businesses/me/working-hours").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/businesses/me/working-hours").hasRole("PROFESSIONAL")
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
 
                         // 3. ANY OTHER REQUEST
