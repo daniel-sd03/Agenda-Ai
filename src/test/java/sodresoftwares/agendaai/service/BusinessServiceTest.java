@@ -13,6 +13,7 @@ import sodresoftwares.agendaai.dto.BusinessResponseDTO;
 import sodresoftwares.agendaai.dto.BusinessUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.BusinessMapper;
+import sodresoftwares.agendaai.model.business.BrazilianState;
 import sodresoftwares.agendaai.model.business.Business;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
@@ -77,8 +78,8 @@ class BusinessServiceTest {
                 "  Clima-Frio  ",
                 VALID_CNPJ_MASKED,
                 "01310-100",
-                "  São Paulo  ",
-                " sp ",
+                "  São   Paulo  ",
+                " mg ",
                 new BigDecimal("-23.561414"),
                 new BigDecimal("-46.655881"),
                 25,
@@ -112,7 +113,7 @@ class BusinessServiceTest {
         assertThat(saved.getCpfCnpj()).isEqualTo(VALID_CNPJ_DIGITS);
         assertThat(saved.getPostalCode()).isEqualTo("01310100");
         assertThat(saved.getCity()).isEqualTo("São Paulo");
-        assertThat(saved.getState()).isEqualTo("SP");
+        assertThat(saved.getState()).isEqualTo(BrazilianState.MG);
         assertThat(saved.getTimezone()).isEqualTo(Business.DEFAULT_TIMEZONE);
         assertThat(saved.getVisitDurationMinutes()).isEqualTo(Business.DEFAULT_VISIT_DURATION_MINUTES);
         assertThat(saved.getReservationHoldMinutes()).isEqualTo(Business.DEFAULT_RESERVATION_HOLD_MINUTES);
@@ -125,6 +126,29 @@ class BusinessServiceTest {
         assertThat(response.slug()).isEqualTo("clima-frio");
         assertThat(response.cpfCnpj()).isEqualTo(VALID_CNPJ_DIGITS);
         assertThat(response.postalCode()).isEqualTo("01310100");
+        assertThat(response.city()).isEqualTo("São Paulo");
+        assertThat(response.state()).isEqualTo(BrazilianState.MG);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 INVALID_STATE when 2-letter UF does not exist in Brazil")
+    void shouldThrowBadRequestOnUnknownTwoLetterState() {
+        BusinessCreateDTO dto = new BusinessCreateDTO(
+                "Clima Frio", "clima-frio", VALID_CNPJ_MASKED, null, "São Paulo", "XX",
+                null, null, null, null, null, null, null, null, null
+        );
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
+        when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
+
+        assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .hasMessage("State must be a valid Brazilian UF code.")
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_STATE");
+                });
     }
 
     @Test
@@ -341,8 +365,8 @@ class BusinessServiceTest {
                 "  Clima Frio Pro  ",
                 "CLIMA-FRIO",
                 null,
-                null,
-                null,
+                "  Belo    Horizonte  ",
+                " mg ",
                 null,
                 null,
                 30,
@@ -360,10 +384,33 @@ class BusinessServiceTest {
         assertThat(response.slug()).isEqualTo("clima-frio");
         assertThat(response.cpfCnpj()).isEqualTo(VALID_CNPJ_DIGITS);
         assertThat(response.postalCode()).isEqualTo("01310100");
+        assertThat(response.city()).isEqualTo("Belo Horizonte");
+        assertThat(response.state()).isEqualTo(BrazilianState.MG);
         assertThat(response.serviceRadiusKm()).isEqualTo(30);
         assertThat(response.visitDurationMinutes()).isEqualTo(90);
         verify(businessRepository, never()).existsBySlugAndIdNot(any(), any());
         verify(businessRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("Should throw 400 INVALID_STATE when updating with unknown 2-letter UF")
+    void shouldThrowBadRequestWhenUpdatingWithUnknownState() {
+        Business existing = buildExistingBusiness();
+        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(existing));
+
+        BusinessUpdateDTO dto = new BusinessUpdateDTO(
+                null, null, null, null, "XX", null, null, null, null, null, null, null, null, null
+        );
+
+        assertThatThrownBy(() -> businessService.updateMyBusiness(USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_STATE");
+                });
+
+        verify(businessRepository, never()).save(any());
     }
 
     @Test
@@ -457,7 +504,7 @@ class BusinessServiceTest {
                 .cpfCnpj(VALID_CNPJ_DIGITS)
                 .postalCode("01310100")
                 .city("São Paulo")
-                .state("SP")
+                .state(BrazilianState.SP)
                 .timezone(Business.DEFAULT_TIMEZONE)
                 .visitDurationMinutes(60)
                 .reservationHoldMinutes(30)

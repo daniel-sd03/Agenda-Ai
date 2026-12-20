@@ -39,6 +39,7 @@ import sodresoftwares.agendaai.infra.exception.GlobalExceptionHandler;
 import sodresoftwares.agendaai.infra.security.EmailVerificationInterceptor;
 import sodresoftwares.agendaai.infra.security.LgpdConsentInterceptor;
 import sodresoftwares.agendaai.infra.security.SecurityFilter;
+import sodresoftwares.agendaai.model.business.BrazilianState;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
 import sodresoftwares.agendaai.service.BusinessService;
@@ -456,7 +457,7 @@ class BusinessControllerTest {
                 VALID_CNPJ_DIGITS,
                 "01310100",
                 "São Paulo",
-                "SP",
+                BrazilianState.SP,
                 null,
                 null,
                 20,

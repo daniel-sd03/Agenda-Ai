@@ -1,5 +1,7 @@
 package sodresoftwares.agendaai.dto;
 
+import sodresoftwares.agendaai.model.business.BrazilianState;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -10,7 +12,7 @@ public record BusinessResponseDTO(
         String cpfCnpj,
         String postalCode,
         String city,
-        String state,
+        BrazilianState state,
         BigDecimal latitude,
         BigDecimal longitude,
         Integer serviceRadiusKm,

@@ -10,6 +10,7 @@ import sodresoftwares.agendaai.dto.BusinessResponseDTO;
 import sodresoftwares.agendaai.dto.BusinessUpdateDTO;
 import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.BusinessMapper;
+import sodresoftwares.agendaai.model.business.BrazilianState;
 import sodresoftwares.agendaai.model.business.Business;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.repository.BusinessRepository;
@@ -28,7 +29,6 @@ import java.util.regex.Pattern;
 public class BusinessService {
 
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-    private static final Pattern STATE_PATTERN = Pattern.compile("^[A-Z]{2}$");
     private static final int CPF_LENGTH = 11;
     private static final int CNPJ_LENGTH = 14;
     private static final int POSTAL_CODE_LENGTH = 8;
@@ -72,7 +72,7 @@ public class BusinessService {
 
         String normalizedCpfCnpj = normalizeAndValidateCpfCnpj(data.cpfCnpj());
         String normalizedPostalCode = normalizeAndValidatePostalCode(data.postalCode());
-        String normalizedState = normalizeAndValidateState(data.state());
+        BrazilianState normalizedState = normalizeAndValidateState(data.state());
         String resolvedTimezone = resolveTimezone(data.timezone());
 
         Business business = Business.builder()
@@ -81,7 +81,7 @@ public class BusinessService {
                 .slug(normalizedSlug)
                 .cpfCnpj(normalizedCpfCnpj)
                 .postalCode(normalizedPostalCode)
-                .city(data.city().trim())
+                .city(normalizeCity(data.city()))
                 .state(normalizedState)
                 .latitude(data.latitude())
                 .longitude(data.longitude())
@@ -176,7 +176,7 @@ public class BusinessService {
                         "City must not be blank."
                 );
             }
-            business.setCity(data.city().trim());
+            business.setCity(normalizeCity(data.city()));
         }
 
         if (data.state() != null) {
@@ -283,17 +283,20 @@ public class BusinessService {
         return digitsOnly;
     }
 
-    private String normalizeAndValidateState(String rawState) {
-        String normalized = rawState.trim().toUpperCase(Locale.ROOT);
-        if (!STATE_PATTERN.matcher(normalized).matches()) {
-            log.warn("Business state validation failed: invalid UF");
-            throw new AppException(
-                    HttpStatus.BAD_REQUEST,
-                    "INVALID_STATE",
-                    "State must be a valid 2-letter UF code."
-            );
-        }
-        return normalized;
+    private BrazilianState normalizeAndValidateState(String rawState) {
+        return BrazilianState.fromCode(rawState)
+                .orElseThrow(() -> {
+                    log.warn("Business state validation failed: invalid UF");
+                    return new AppException(
+                            HttpStatus.BAD_REQUEST,
+                            "INVALID_STATE",
+                            "State must be a valid Brazilian UF code."
+                    );
+                });
+    }
+
+    private String normalizeCity(String rawCity) {
+        return rawCity.trim().replaceAll("\\s+", " ");
     }
 
     private void validateCoordinatePair(BigDecimal latitude, BigDecimal longitude) {

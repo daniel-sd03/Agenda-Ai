@@ -52,8 +52,9 @@ public class Business {
     @Column(nullable = false, length = 100)
     private String city;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 2)
-    private String state;
+    private BrazilianState state;
 
     @Column(precision = 9, scale = 6)
     private BigDecimal latitude;
