@@ -13,13 +13,9 @@ public interface BusinessRepository extends JpaRepository<Business, String> {
 
     boolean existsByOwnerId(String ownerId);
 
-    Optional<Business> findByOwnerIdAndIsActiveTrue(String ownerId);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT b FROM Business b WHERE b.owner.id = :ownerId AND b.isActive = true")
-    Optional<Business> findByOwnerIdAndIsActiveTrueForUpdate(@Param("ownerId") String ownerId);
-
     boolean existsBySlug(String slug);
 
-    boolean existsBySlugAndIdNot(String slug, String id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Business b WHERE b.id = :businessId AND b.isActive = true")
+    Optional<Business> findByIdAndIsActiveTrueForUpdate(@Param("businessId") String businessId);
 }

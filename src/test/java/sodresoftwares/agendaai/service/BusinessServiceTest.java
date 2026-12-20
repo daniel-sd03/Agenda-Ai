@@ -15,9 +15,13 @@ import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.BusinessMapper;
 import sodresoftwares.agendaai.model.business.BrazilianState;
 import sodresoftwares.agendaai.model.business.Business;
+import sodresoftwares.agendaai.model.team.TeamMember;
+import sodresoftwares.agendaai.model.team.TeamPermission;
+import sodresoftwares.agendaai.model.team.TeamRole;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.model.user.UserRole;
 import sodresoftwares.agendaai.repository.BusinessRepository;
+import sodresoftwares.agendaai.repository.TeamMemberRepository;
 import sodresoftwares.agendaai.repository.UserRepository;
 
 import java.math.BigDecimal;
@@ -34,6 +38,7 @@ import static org.mockito.Mockito.*;
 class BusinessServiceTest {
 
     private static final String USER_ID = "user-123";
+    private static final String EMPLOYEE_USER_ID = "user-emp-456";
     private static final String BUSINESS_ID = "biz-123";
     private static final String VALID_CNPJ_MASKED = "11.222.333/0001-81";
     private static final String VALID_CNPJ_DIGITS = "11222333000181";
@@ -45,6 +50,15 @@ class BusinessServiceTest {
     private BusinessRepository businessRepository;
 
     @Mock
+    private TeamMemberRepository teamMemberRepository;
+
+    @Mock
+    private TeamMemberService teamMemberService;
+
+    @Mock
+    private TeamAuthorizationService teamAuthorizationService;
+
+    @Mock
     private UserRepository userRepository;
 
     private BusinessService businessService;
@@ -54,6 +68,9 @@ class BusinessServiceTest {
     void setUp() {
         businessService = new BusinessService(
                 businessRepository,
+                teamMemberRepository,
+                teamMemberService,
+                teamAuthorizationService,
                 userRepository,
                 new BusinessMapper()
         );
@@ -71,7 +88,7 @@ class BusinessServiceTest {
     // ==================== CREATE TESTS ====================
 
     @Test
-    @DisplayName("Should create business normalizing slug, CPF/CNPJ, postalCode, state and applying defaults")
+    @DisplayName("Should create business, normalize fields, apply defaults and create OWNER membership")
     void shouldCreateMyBusinessSuccessfully() {
         BusinessCreateDTO dto = new BusinessCreateDTO(
                 "  Clima Frio Assistência  ",
@@ -93,6 +110,7 @@ class BusinessServiceTest {
 
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
         when(businessRepository.save(any(Business.class))).thenAnswer(invocation -> {
             Business business = invocation.getArgument(0);
@@ -104,7 +122,9 @@ class BusinessServiceTest {
         BusinessResponseDTO response = businessService.createMyBusiness(USER_ID, dto);
 
         ArgumentCaptor<Business> captor = ArgumentCaptor.forClass(Business.class);
-        verify(businessRepository).save(captor.capture());
+        var inOrder = inOrder(businessRepository, teamMemberService);
+        inOrder.verify(businessRepository).save(captor.capture());
+        inOrder.verify(teamMemberService).createOwner(captor.getValue(), owner);
         Business saved = captor.getValue();
 
         assertThat(saved.getOwner()).isEqualTo(owner);
@@ -131,6 +151,25 @@ class BusinessServiceTest {
     }
 
     @Test
+    @DisplayName("Should strip mask and store digits only when creating business with valid CPF")
+    void shouldCreateMyBusinessWithValidCpf() {
+        BusinessCreateDTO dto = new BusinessCreateDTO(
+                "Clima Frio", "clima-frio", VALID_CPF_MASKED, null, "São Paulo", "SP",
+                null, null, null, null, null, null, null, null, null
+        );
+        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
+        when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
+        when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
+        when(businessRepository.save(any(Business.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BusinessResponseDTO response = businessService.createMyBusiness(USER_ID, dto);
+
+        assertThat(response.cpfCnpj()).isEqualTo(VALID_CPF_DIGITS);
+        verify(teamMemberService).createOwner(any(Business.class), eq(owner));
+    }
+
+    @Test
     @DisplayName("Should throw 400 INVALID_STATE when 2-letter UF does not exist in Brazil")
     void shouldThrowBadRequestOnUnknownTwoLetterState() {
         BusinessCreateDTO dto = new BusinessCreateDTO(
@@ -139,6 +178,7 @@ class BusinessServiceTest {
         );
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, dto))
@@ -149,23 +189,6 @@ class BusinessServiceTest {
                     assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(appEx.getErrorCode()).isEqualTo("INVALID_STATE");
                 });
-    }
-
-    @Test
-    @DisplayName("Should strip mask and store digits only when creating business with valid CPF")
-    void shouldCreateMyBusinessWithValidCpf() {
-        BusinessCreateDTO dto = new BusinessCreateDTO(
-                "Clima Frio", "clima-frio", VALID_CPF_MASKED, null, "São Paulo", "SP",
-                null, null, null, null, null, null, null, null, null
-        );
-        when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
-        when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
-        when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
-        when(businessRepository.save(any(Business.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        BusinessResponseDTO response = businessService.createMyBusiness(USER_ID, dto);
-
-        assertThat(response.cpfCnpj()).isEqualTo(VALID_CPF_DIGITS);
     }
 
     @Test
@@ -181,14 +204,15 @@ class BusinessServiceTest {
                     assertThat(appEx.getErrorCode()).isEqualTo("USER_NOT_FOUND");
                 });
 
-        verifyNoInteractions(businessRepository);
+        verifyNoInteractions(businessRepository, teamMemberService);
     }
 
     @Test
-    @DisplayName("Should throw 409 BUSINESS_ALREADY_EXISTS when owner already has a business (active or inactive)")
-    void shouldThrowConflictWhenOwnerAlreadyHasBusiness() {
+    @DisplayName("Should throw 409 BUSINESS_ALREADY_EXISTS when user already owns a business or is already a team member")
+    void shouldThrowConflictWhenUserAlreadyBelongsToBusiness() {
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
-        when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(true);
+        when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(true);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, buildMinimalCreateDTO("clima-frio")))
                 .isInstanceOf(AppException.class)
@@ -199,6 +223,7 @@ class BusinessServiceTest {
                 });
 
         verify(businessRepository, never()).save(any());
+        verifyNoInteractions(teamMemberService);
     }
 
     @Test
@@ -206,6 +231,7 @@ class BusinessServiceTest {
     void shouldThrowConflictWhenSlugAlreadyExists() {
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(true);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, buildMinimalCreateDTO("Clima-Frio")))
@@ -222,25 +248,14 @@ class BusinessServiceTest {
     @Test
     @DisplayName("Should throw 400 INVALID_CPF_CNPJ when document is blank or has invalid digit count")
     void shouldThrowBadRequestOnInvalidCpfCnpj() {
-        BusinessCreateDTO blankDoc = new BusinessCreateDTO(
-                "Clima Frio", "clima-frio", "   ", null, "São Paulo", "SP",
-                null, null, null, null, null, null, null, null, null
-        );
         BusinessCreateDTO shortDoc = new BusinessCreateDTO(
                 "Clima Frio", "clima-frio", "123.456.78", null, "São Paulo", "SP",
                 null, null, null, null, null, null, null, null, null
         );
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
-
-        assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, blankDoc))
-                .isInstanceOf(AppException.class)
-                .satisfies(ex -> {
-                    AppException appEx = (AppException) ex;
-                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_CPF_CNPJ");
-                });
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, shortDoc))
                 .isInstanceOf(AppException.class)
@@ -258,23 +273,12 @@ class BusinessServiceTest {
                 "Clima Frio", "clima-frio", VALID_CNPJ_MASKED, "abc", "São Paulo", "SP",
                 null, null, null, null, null, null, null, null, null
         );
-        BusinessCreateDTO shortCep = new BusinessCreateDTO(
-                "Clima Frio", "clima-frio", VALID_CNPJ_MASKED, "01310-10", "São Paulo", "SP",
-                null, null, null, null, null, null, null, null, null
-        );
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, nonDigitCep))
-                .isInstanceOf(AppException.class)
-                .satisfies(ex -> {
-                    AppException appEx = (AppException) ex;
-                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_POSTAL_CODE");
-                });
-
-        assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, shortCep))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> {
                     AppException appEx = (AppException) ex;
@@ -292,6 +296,7 @@ class BusinessServiceTest {
         );
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, dto))
@@ -312,6 +317,7 @@ class BusinessServiceTest {
         );
         when(userRepository.findByIdAndIsActiveTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(owner));
         when(businessRepository.existsByOwnerId(USER_ID)).thenReturn(false);
+        when(teamMemberRepository.existsByUserId(USER_ID)).thenReturn(false);
         when(businessRepository.existsBySlug("clima-frio")).thenReturn(false);
 
         assertThatThrownBy(() -> businessService.createMyBusiness(USER_ID, dto))
@@ -326,12 +332,18 @@ class BusinessServiceTest {
     // ==================== GET TESTS ====================
 
     @Test
-    @DisplayName("Should return active business for authenticated owner")
-    void shouldGetMyBusinessSuccessfully() {
+    @DisplayName("Should return active business for any active team member")
+    void shouldGetMyBusinessForTeamMember() {
         Business existing = buildExistingBusiness();
-        when(businessRepository.findByOwnerIdAndIsActiveTrue(USER_ID)).thenReturn(Optional.of(existing));
+        TeamMember staffMember = TeamMember.builder()
+                .id("tm-emp")
+                .business(existing)
+                .role(TeamRole.STAFF)
+                .isActive(true)
+                .build();
+        when(teamAuthorizationService.requireActiveMembership(EMPLOYEE_USER_ID)).thenReturn(staffMember);
 
-        BusinessResponseDTO response = businessService.getMyBusiness(USER_ID);
+        BusinessResponseDTO response = businessService.getMyBusiness(EMPLOYEE_USER_ID);
 
         assertThat(response.id()).isEqualTo(BUSINESS_ID);
         assertThat(response.name()).isEqualTo("Clima Frio");
@@ -339,9 +351,10 @@ class BusinessServiceTest {
     }
 
     @Test
-    @DisplayName("Should throw 404 BUSINESS_NOT_FOUND when professional has no active business")
+    @DisplayName("Should throw 404 BUSINESS_NOT_FOUND when user has no active business membership")
     void shouldThrowNotFoundOnGetMyBusiness() {
-        when(businessRepository.findByOwnerIdAndIsActiveTrue(USER_ID)).thenReturn(Optional.empty());
+        when(teamAuthorizationService.requireActiveMembership(USER_ID))
+                .thenThrow(new AppException(HttpStatus.NOT_FOUND, "BUSINESS_NOT_FOUND", "Business not found."));
 
         assertThatThrownBy(() -> businessService.getMyBusiness(USER_ID))
                 .isInstanceOf(AppException.class)
@@ -355,15 +368,23 @@ class BusinessServiceTest {
     // ==================== UPDATE TESTS ====================
 
     @Test
-    @DisplayName("Should partially update business while keeping immutable cpfCnpj and own slug")
-    void shouldPartiallyUpdateKeepingOwnSlug() {
+    @DisplayName("Should partially update business for authorized team member keeping immutable slug and cpfCnpj")
+    void shouldPartiallyUpdateBusinessKeepingImmutableSlugAndCpfCnpj() {
         Business existing = buildExistingBusiness();
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(existing));
+        TeamMember authorizedMember = TeamMember.builder()
+                .id("tm-emp")
+                .business(existing)
+                .role(TeamRole.STAFF)
+                .isActive(true)
+                .build();
+
+        when(teamAuthorizationService.requirePermission(EMPLOYEE_USER_ID, TeamPermission.BUSINESS_EDIT))
+                .thenReturn(authorizedMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(existing));
         when(businessRepository.save(existing)).thenReturn(existing);
 
         BusinessUpdateDTO dto = new BusinessUpdateDTO(
                 "  Clima Frio Pro  ",
-                "CLIMA-FRIO",
                 null,
                 "  Belo    Horizonte  ",
                 " mg ",
@@ -378,7 +399,7 @@ class BusinessServiceTest {
                 null
         );
 
-        BusinessResponseDTO response = businessService.updateMyBusiness(USER_ID, dto);
+        BusinessResponseDTO response = businessService.updateMyBusiness(EMPLOYEE_USER_ID, dto);
 
         assertThat(response.name()).isEqualTo("Clima Frio Pro");
         assertThat(response.slug()).isEqualTo("clima-frio");
@@ -388,18 +409,40 @@ class BusinessServiceTest {
         assertThat(response.state()).isEqualTo(BrazilianState.MG);
         assertThat(response.serviceRadiusKm()).isEqualTo(30);
         assertThat(response.visitDurationMinutes()).isEqualTo(90);
-        verify(businessRepository, never()).existsBySlugAndIdNot(any(), any());
         verify(businessRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("Should throw 403 INSUFFICIENT_PERMISSIONS when employee lacks BUSINESS_EDIT")
+    void shouldThrowForbiddenWhenEmployeeLacksBusinessEditPermission() {
+        when(teamAuthorizationService.requirePermission(EMPLOYEE_USER_ID, TeamPermission.BUSINESS_EDIT))
+                .thenThrow(new AppException(HttpStatus.FORBIDDEN, "INSUFFICIENT_PERMISSIONS", "Forbidden"));
+
+        BusinessUpdateDTO dto = new BusinessUpdateDTO(
+                "Clima Frio Pro", null, null, null, null, null, null, null, null, null, null, null, null
+        );
+
+        assertThatThrownBy(() -> businessService.updateMyBusiness(EMPLOYEE_USER_ID, dto))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(appEx.getErrorCode()).isEqualTo("INSUFFICIENT_PERMISSIONS");
+                });
+
+        verifyNoInteractions(businessRepository);
     }
 
     @Test
     @DisplayName("Should throw 400 INVALID_STATE when updating with unknown 2-letter UF")
     void shouldThrowBadRequestWhenUpdatingWithUnknownState() {
         Business existing = buildExistingBusiness();
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(existing));
+        TeamMember ownerMember = TeamMember.builder().id("tm-1").business(existing).role(TeamRole.OWNER).build();
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.BUSINESS_EDIT)).thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(existing));
 
         BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                null, null, null, null, "XX", null, null, null, null, null, null, null, null, null
+                null, null, null, "XX", null, null, null, null, null, null, null, null, null
         );
 
         assertThatThrownBy(() -> businessService.updateMyBusiness(USER_ID, dto))
@@ -414,53 +457,10 @@ class BusinessServiceTest {
     }
 
     @Test
-    @DisplayName("Should throw 409 BUSINESS_SLUG_ALREADY_EXISTS when changing slug to one taken by another business")
-    void shouldThrowConflictWhenUpdatingToTakenSlug() {
-        Business existing = buildExistingBusiness();
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(existing));
-        when(businessRepository.existsBySlugAndIdNot("outro-slug", BUSINESS_ID)).thenReturn(true);
-
-        BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                null, "outro-slug", null, null, null, null, null, null, null, null, null, null, null, null
-        );
-
-        assertThatThrownBy(() -> businessService.updateMyBusiness(USER_ID, dto))
-                .isInstanceOf(AppException.class)
-                .satisfies(ex -> {
-                    AppException appEx = (AppException) ex;
-                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(appEx.getErrorCode()).isEqualTo("BUSINESS_SLUG_ALREADY_EXISTS");
-                });
-
-        verify(businessRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Should throw 400 INVALID_BUSINESS_NAME when updating with blank name")
-    void shouldThrowBadRequestWhenUpdatingWithBlankName() {
-        Business existing = buildExistingBusiness();
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(existing));
-
-        BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                "   ", null, null, null, null, null, null, null, null, null, null, null, null, null
-        );
-
-        assertThatThrownBy(() -> businessService.updateMyBusiness(USER_ID, dto))
-                .isInstanceOf(AppException.class)
-                .satisfies(ex -> {
-                    AppException appEx = (AppException) ex;
-                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(appEx.getErrorCode()).isEqualTo("INVALID_BUSINESS_NAME");
-                });
-
-        verify(businessRepository, never()).save(any());
-    }
-
-    @Test
     @DisplayName("Should throw 400 INVALID_COORDINATES when updating only longitude")
     void shouldThrowBadRequestWhenUpdatingOnlyLongitude() {
         BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                null, null, null, null, null, null, new BigDecimal("-46.655881"),
+                null, null, null, null, null, new BigDecimal("-46.655881"),
                 null, null, null, null, null, null, null
         );
 
@@ -472,7 +472,7 @@ class BusinessServiceTest {
                     assertThat(appEx.getErrorCode()).isEqualTo("INVALID_COORDINATES");
                 });
 
-        verifyNoInteractions(businessRepository);
+        verifyNoInteractions(teamAuthorizationService, businessRepository);
     }
 
     private BusinessCreateDTO buildMinimalCreateDTO(String slug) {

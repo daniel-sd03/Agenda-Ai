@@ -56,6 +56,13 @@ public class SecurityConfigurations {
                         .requestMatchers(HttpMethod.PUT, "/businesses/me").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/businesses/me/working-hours").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PUT, "/businesses/me/working-hours").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/businesses/me/team-members/me").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.POST, "/businesses/me/team-members").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/businesses/me/team-members").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/businesses/me/team-members/{memberId}").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/businesses/me/team-members/{memberId}").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/businesses/me/team-members/{memberId}/permissions").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.DELETE, "/businesses/me/team-members/{memberId}").hasRole("PROFESSIONAL")
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
 
                         // 3. ANY OTHER REQUEST

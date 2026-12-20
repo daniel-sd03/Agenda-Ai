@@ -279,18 +279,18 @@ class BusinessControllerTest {
     void shouldUpdateMyBusinessSuccessfully() throws Exception {
         authenticateAsProfessional();
         BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                "Clima Frio Pro", "clima-frio-pro", null, null, null,
+                "Clima Frio Pro", null, null, null,
                 null, null, null, null, null, null, null, null, null
         );
         when(businessService.updateMyBusiness(eq(USER_ID), any(BusinessUpdateDTO.class)))
-                .thenReturn(buildBusinessResponse("Clima Frio Pro", "clima-frio-pro"));
+                .thenReturn(buildBusinessResponse("Clima Frio Pro", "clima-frio"));
 
         mockMvc.perform(put("/businesses/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonTester.write(dto).getJson()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name", is("Clima Frio Pro")))
-                .andExpect(jsonPath("$.slug", is("clima-frio-pro")));
+                .andExpect(jsonPath("$.slug", is("clima-frio")));
     }
 
     @Test
@@ -298,7 +298,7 @@ class BusinessControllerTest {
     void shouldReturn400WhenUpdateNameIsBlank() throws Exception {
         authenticateAsProfessional();
         BusinessUpdateDTO dto = new BusinessUpdateDTO(
-                "   ", null, null, null, null,
+                "   ", null, null, null,
                 null, null, null, null, null, null, null, null, null
         );
 
@@ -309,6 +309,25 @@ class BusinessControllerTest {
                 .andExpect(jsonPath("$.errorCode", is("VALIDATION_ERROR")));
 
         verifyNoInteractions(businessService);
+    }
+
+    @Test
+    @DisplayName("Should return 403 INSUFFICIENT_PERMISSIONS when employee lacks BUSINESS_EDIT")
+    void shouldReturn403WhenUpdateForbidden() throws Exception {
+        authenticateAsProfessional();
+        BusinessUpdateDTO dto = new BusinessUpdateDTO(
+                "Clima Frio Pro", null, null, null,
+                null, null, null, null, null, null, null, null, null
+        );
+        when(businessService.updateMyBusiness(eq(USER_ID), any(BusinessUpdateDTO.class)))
+                .thenThrow(new AppException(HttpStatus.FORBIDDEN, "INSUFFICIENT_PERMISSIONS", "Forbidden"));
+
+        mockMvc.perform(put("/businesses/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonTester.write(dto).getJson()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.errorCode", is("INSUFFICIENT_PERMISSIONS")));
     }
 
     // ==================== GET /businesses/me/working-hours ====================

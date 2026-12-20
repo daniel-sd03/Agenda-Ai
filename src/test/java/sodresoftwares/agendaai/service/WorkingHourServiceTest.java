@@ -15,6 +15,9 @@ import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.WorkingHourMapper;
 import sodresoftwares.agendaai.model.business.Business;
 import sodresoftwares.agendaai.model.business.BusinessWorkingHour;
+import sodresoftwares.agendaai.model.team.TeamMember;
+import sodresoftwares.agendaai.model.team.TeamPermission;
+import sodresoftwares.agendaai.model.team.TeamRole;
 import sodresoftwares.agendaai.repository.BusinessRepository;
 import sodresoftwares.agendaai.repository.BusinessWorkingHourRepository;
 
@@ -33,6 +36,7 @@ import static org.mockito.Mockito.*;
 class WorkingHourServiceTest {
 
     private static final String USER_ID = "user-123";
+    private static final String EMPLOYEE_USER_ID = "user-emp-456";
     private static final String BUSINESS_ID = "biz-123";
 
     @Mock
@@ -41,14 +45,19 @@ class WorkingHourServiceTest {
     @Mock
     private BusinessWorkingHourRepository workingHourRepository;
 
+    @Mock
+    private TeamAuthorizationService teamAuthorizationService;
+
     private WorkingHourService workingHourService;
     private Business business;
+    private TeamMember ownerMember;
 
     @BeforeEach
     void setUp() {
         workingHourService = new WorkingHourService(
                 businessRepository,
                 workingHourRepository,
+                teamAuthorizationService,
                 new WorkingHourMapper()
         );
         business = Business.builder()
@@ -57,12 +66,18 @@ class WorkingHourServiceTest {
                 .slug("clima-frio")
                 .isActive(true)
                 .build();
+        ownerMember = TeamMember.builder()
+                .id("tm-owner")
+                .business(business)
+                .role(TeamRole.OWNER)
+                .isActive(true)
+                .build();
     }
 
     // ==================== GET WORKING HOURS ====================
 
     @Test
-    @DisplayName("Should return working hours sorted from MONDAY to SUNDAY")
+    @DisplayName("Should return working hours sorted from MONDAY to SUNDAY for any active team member")
     void shouldGetMyWorkingHoursSortedByDayOfWeek() {
         BusinessWorkingHour friday = BusinessWorkingHour.builder()
                 .id("wh-fri")
@@ -89,19 +104,27 @@ class WorkingHourServiceTest {
                 .isActive(false)
                 .build();
 
-        when(businessRepository.findByOwnerIdAndIsActiveTrue(USER_ID)).thenReturn(Optional.of(business));
+        TeamMember employeeMember = TeamMember.builder()
+                .id("tm-emp")
+                .business(business)
+                .role(TeamRole.STAFF)
+                .isActive(true)
+                .build();
+
+        when(teamAuthorizationService.requireActiveMembership(EMPLOYEE_USER_ID)).thenReturn(employeeMember);
         when(workingHourRepository.findAllByBusinessId(BUSINESS_ID)).thenReturn(List.of(sunday, friday, monday));
 
-        List<WorkingHourResponseDTO> result = workingHourService.getMyWorkingHours(USER_ID);
+        List<WorkingHourResponseDTO> result = workingHourService.getMyWorkingHours(EMPLOYEE_USER_ID);
 
         assertThat(result).extracting(WorkingHourResponseDTO::dayOfWeek)
                 .containsExactly(DayOfWeek.MONDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY);
     }
 
     @Test
-    @DisplayName("Should throw 404 BUSINESS_NOT_FOUND when getting working hours without an active business")
+    @DisplayName("Should throw 404 BUSINESS_NOT_FOUND when getting working hours without an active membership")
     void shouldThrowBusinessNotFoundOnGetWorkingHours() {
-        when(businessRepository.findByOwnerIdAndIsActiveTrue(USER_ID)).thenReturn(Optional.empty());
+        when(teamAuthorizationService.requireActiveMembership(USER_ID))
+                .thenThrow(new AppException(HttpStatus.NOT_FOUND, "BUSINESS_NOT_FOUND", "Business not found."));
 
         assertThatThrownBy(() -> workingHourService.getMyWorkingHours(USER_ID))
                 .isInstanceOf(AppException.class)
@@ -139,7 +162,9 @@ class WorkingHourServiceTest {
         ));
 
         Business managedRef = Business.builder().id(BUSINESS_ID).build();
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(business));
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(business));
         when(businessRepository.getReferenceById(BUSINESS_ID)).thenReturn(managedRef);
         when(workingHourRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -176,9 +201,30 @@ class WorkingHourServiceTest {
     }
 
     @Test
+    @DisplayName("Should throw 403 INSUFFICIENT_PERMISSIONS when employee lacks WORKING_HOURS_EDIT")
+    void shouldThrowForbiddenWhenEmployeeLacksWorkingHoursEditPermission() {
+        when(teamAuthorizationService.requirePermission(EMPLOYEE_USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenThrow(new AppException(HttpStatus.FORBIDDEN, "INSUFFICIENT_PERMISSIONS", "Forbidden"));
+
+        assertThatThrownBy(() -> workingHourService.replaceMyWorkingHours(
+                EMPLOYEE_USER_ID, new WorkingHoursUpdateDTO(List.of())
+        ))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    AppException appEx = (AppException) ex;
+                    assertThat(appEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(appEx.getErrorCode()).isEqualTo("INSUFFICIENT_PERMISSIONS");
+                });
+
+        verifyNoInteractions(businessRepository, workingHourRepository);
+    }
+
+    @Test
     @DisplayName("Should clear all working hours when empty list is submitted")
     void shouldClearWorkingHoursWhenEmptyListSubmitted() {
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(business));
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(business));
 
         List<WorkingHourResponseDTO> result = workingHourService.replaceMyWorkingHours(
                 USER_ID, new WorkingHoursUpdateDTO(List.of())
@@ -198,7 +244,9 @@ class WorkingHourServiceTest {
                 new WorkingHourItemDTO(DayOfWeek.MONDAY, true, LocalTime.of(13, 0), LocalTime.of(18, 0), null, null)
         ));
 
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(business));
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(business));
 
         assertThatThrownBy(() -> workingHourService.replaceMyWorkingHours(USER_ID, dto))
                 .isInstanceOf(AppException.class)
@@ -218,7 +266,9 @@ class WorkingHourServiceTest {
                 new WorkingHourItemDTO(DayOfWeek.TUESDAY, true, LocalTime.of(18, 0), LocalTime.of(18, 0), null, null)
         ));
 
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(business));
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(business));
 
         assertThatThrownBy(() -> workingHourService.replaceMyWorkingHours(USER_ID, dto))
                 .isInstanceOf(AppException.class)
@@ -247,7 +297,9 @@ class WorkingHourServiceTest {
                 )
         ));
 
-        when(businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(USER_ID)).thenReturn(Optional.of(business));
+        when(teamAuthorizationService.requirePermission(USER_ID, TeamPermission.WORKING_HOURS_EDIT))
+                .thenReturn(ownerMember);
+        when(businessRepository.findByIdAndIsActiveTrueForUpdate(BUSINESS_ID)).thenReturn(Optional.of(business));
 
         assertThatThrownBy(() -> workingHourService.replaceMyWorkingHours(USER_ID, incompleteBreak))
                 .isInstanceOf(AppException.class)

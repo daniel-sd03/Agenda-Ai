@@ -12,6 +12,8 @@ import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.WorkingHourMapper;
 import sodresoftwares.agendaai.model.business.Business;
 import sodresoftwares.agendaai.model.business.BusinessWorkingHour;
+import sodresoftwares.agendaai.model.team.TeamMember;
+import sodresoftwares.agendaai.model.team.TeamPermission;
 import sodresoftwares.agendaai.repository.BusinessRepository;
 import sodresoftwares.agendaai.repository.BusinessWorkingHourRepository;
 
@@ -34,18 +36,12 @@ public class WorkingHourService {
 
     private final BusinessRepository businessRepository;
     private final BusinessWorkingHourRepository workingHourRepository;
+    private final TeamAuthorizationService teamAuthorizationService;
     private final WorkingHourMapper workingHourMapper;
 
     public List<WorkingHourResponseDTO> getMyWorkingHours(String userId) {
-        Business business = businessRepository.findByOwnerIdAndIsActiveTrue(userId)
-                .orElseThrow(() -> {
-                    log.warn("Working hours lookup failed: active business not found");
-                    return new AppException(
-                            HttpStatus.NOT_FOUND,
-                            "BUSINESS_NOT_FOUND",
-                            "Business not found."
-                    );
-                });
+        TeamMember member = teamAuthorizationService.requireActiveMembership(userId);
+        Business business = member.getBusiness();
 
         return workingHourRepository.findAllByBusinessId(business.getId()).stream()
                 .sorted(WORKING_HOUR_COMPARATOR)
@@ -55,7 +51,8 @@ public class WorkingHourService {
 
     @Transactional
     public List<WorkingHourResponseDTO> replaceMyWorkingHours(String userId, WorkingHoursUpdateDTO data) {
-        Business business = businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(userId)
+        TeamMember member = teamAuthorizationService.requirePermission(userId, TeamPermission.WORKING_HOURS_EDIT);
+        Business business = businessRepository.findByIdAndIsActiveTrueForUpdate(member.getBusiness().getId())
                 .orElseThrow(() -> {
                     log.warn("Working hours replacement failed: active business not found");
                     return new AppException(

@@ -13,13 +13,6 @@ public record BusinessUpdateDTO(
         @Pattern(regexp = ".*\\S.*", message = "Name must not be blank")
         String name,
 
-        @Size(max = 100, message = "Slug must be at most 100 characters")
-        @Pattern(
-                regexp = "^\\s*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\\s*$",
-                message = "Slug must contain only letters, numbers and hyphens"
-        )
-        String slug,
-
         @Size(max = 10, message = "Postal code must be at most 10 characters")
         String postalCode,
 

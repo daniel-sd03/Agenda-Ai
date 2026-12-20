@@ -12,8 +12,11 @@ import sodresoftwares.agendaai.infra.exception.AppException;
 import sodresoftwares.agendaai.mapper.BusinessMapper;
 import sodresoftwares.agendaai.model.business.BrazilianState;
 import sodresoftwares.agendaai.model.business.Business;
+import sodresoftwares.agendaai.model.team.TeamMember;
+import sodresoftwares.agendaai.model.team.TeamPermission;
 import sodresoftwares.agendaai.model.user.User;
 import sodresoftwares.agendaai.repository.BusinessRepository;
+import sodresoftwares.agendaai.repository.TeamMemberRepository;
 import sodresoftwares.agendaai.repository.UserRepository;
 
 import java.math.BigDecimal;
@@ -34,6 +37,9 @@ public class BusinessService {
     private static final int POSTAL_CODE_LENGTH = 8;
 
     private final BusinessRepository businessRepository;
+    private final TeamMemberRepository teamMemberRepository;
+    private final TeamMemberService teamMemberService;
+    private final TeamAuthorizationService teamAuthorizationService;
     private final UserRepository userRepository;
     private final BusinessMapper businessMapper;
 
@@ -49,12 +55,12 @@ public class BusinessService {
                     );
                 });
 
-        if (businessRepository.existsByOwnerId(userId)) {
-            log.warn("Business creation blocked: professional already has a business");
+        if (businessRepository.existsByOwnerId(userId) || teamMemberRepository.existsByUserId(userId)) {
+            log.warn("Business creation blocked: professional already belongs to a business");
             throw new AppException(
                     HttpStatus.CONFLICT,
                     "BUSINESS_ALREADY_EXISTS",
-                    "You already have a registered business."
+                    "You already belong to a registered business."
             );
         }
 
@@ -104,30 +110,23 @@ public class BusinessService {
                 .build();
 
         Business savedBusiness = businessRepository.save(business);
+        teamMemberService.createOwner(savedBusiness, owner);
         log.info("Created business id={} with slug={}", savedBusiness.getId(), savedBusiness.getSlug());
 
         return businessMapper.toResponseDTO(savedBusiness);
     }
 
     public BusinessResponseDTO getMyBusiness(String userId) {
-        Business business = businessRepository.findByOwnerIdAndIsActiveTrue(userId)
-                .orElseThrow(() -> {
-                    log.warn("Active business not found for authenticated professional");
-                    return new AppException(
-                            HttpStatus.NOT_FOUND,
-                            "BUSINESS_NOT_FOUND",
-                            "Business not found."
-                    );
-                });
-
-        return businessMapper.toResponseDTO(business);
+        TeamMember member = teamAuthorizationService.requireActiveMembership(userId);
+        return businessMapper.toResponseDTO(member.getBusiness());
     }
 
     @Transactional
     public BusinessResponseDTO updateMyBusiness(String userId, BusinessUpdateDTO data) {
         validateCoordinatePair(data.latitude(), data.longitude());
 
-        Business business = businessRepository.findByOwnerIdAndIsActiveTrueForUpdate(userId)
+        TeamMember member = teamAuthorizationService.requirePermission(userId, TeamPermission.BUSINESS_EDIT);
+        Business business = businessRepository.findByIdAndIsActiveTrueForUpdate(member.getBusiness().getId())
                 .orElseThrow(() -> {
                     log.warn("Business update failed: active business not found");
                     return new AppException(
@@ -147,20 +146,6 @@ public class BusinessService {
                 );
             }
             business.setName(data.name().trim());
-        }
-
-        if (data.slug() != null) {
-            String normalizedSlug = normalizeAndValidateSlug(data.slug());
-            if (!normalizedSlug.equals(business.getSlug())
-                    && businessRepository.existsBySlugAndIdNot(normalizedSlug, business.getId())) {
-                log.warn("Business update blocked: slug already exists");
-                throw new AppException(
-                        HttpStatus.CONFLICT,
-                        "BUSINESS_SLUG_ALREADY_EXISTS",
-                        "This business slug is already in use."
-                );
-            }
-            business.setSlug(normalizedSlug);
         }
 
         if (data.postalCode() != null) {
