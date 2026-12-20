@@ -6,6 +6,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import sodresoftwares.agendaai.model.VerificationCodeCreatedEvent;
 import sodresoftwares.agendaai.port.EmailSender;
 
 @Component

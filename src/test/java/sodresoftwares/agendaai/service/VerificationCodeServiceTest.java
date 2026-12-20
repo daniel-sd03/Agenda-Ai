@@ -12,6 +12,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import sodresoftwares.agendaai.infra.exception.AppException;
+import sodresoftwares.agendaai.model.VerificationCodeCreatedEvent;
 import sodresoftwares.agendaai.model.token.VerificationCode;
 import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.model.user.User;

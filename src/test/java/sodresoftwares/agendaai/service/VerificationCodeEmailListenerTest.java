@@ -6,6 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import sodresoftwares.agendaai.model.VerificationCodeCreatedEvent;
 import sodresoftwares.agendaai.model.token.VerificationCodeType;
 import sodresoftwares.agendaai.port.EmailSender;
 

@@ -1,4 +1,4 @@
-package sodresoftwares.agendaai.service;
+package sodresoftwares.agendaai.model;
 
 import sodresoftwares.agendaai.model.token.VerificationCodeType;
 
